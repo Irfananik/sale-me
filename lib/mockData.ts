@@ -1,0 +1,70 @@
+import { CandidateProfileData } from '@/types';
+
+export const MOCK_CANDIDATES: CandidateProfileData[] = [
+  {
+    id: 'cand-1',
+    fullName: 'Kenji Takahashi',
+    headline: 'Full-Stack TypeScript & Next.js Engineer',
+    bio: 'Building scalable SaaS web applications with React, Next.js, Node.js, and MongoDB. Passionate about clean architecture and fast UX.',
+    skills: ['Next.js', 'TypeScript', 'React', 'MongoDB', 'Tailwind CSS'],
+    experienceYears: 3,
+    location: 'Kyoto, Japan',
+    availability: 'actively_looking',
+    education: [
+      {
+        id: 'edu-1',
+        degree: 'MSc',
+        fieldOfStudy: 'Applied Information Technology',
+        institution: 'KCGI',
+        graduationYear: 2027,
+      },
+    ],
+    profileViewsCount: 42,
+    feedbackCount: 5,
+    invitationsCount: 3,
+  },
+  {
+    id: 'cand-2',
+    fullName: 'Amina Rahman',
+    headline: 'Frontend Developer | React & UI Systems Specialist',
+    bio: 'Focused on accessible design systems, responsive dashboards, and modern frontend state management.',
+    skills: ['React', 'JavaScript', 'Tailwind CSS', 'Figma', 'Redux'],
+    experienceYears: 2,
+    location: 'Tokyo, Japan',
+    availability: 'open_to_offers',
+    education: [
+      {
+        id: 'edu-2',
+        degree: 'B.Sc.',
+        fieldOfStudy: 'Computer Science & Engineering',
+        institution: 'AIUB',
+        graduationYear: 2025,
+      },
+    ],
+    profileViewsCount: 31,
+    feedbackCount: 3,
+    invitationsCount: 2,
+  },
+  {
+    id: 'cand-3',
+    fullName: 'David Morales',
+    headline: 'Backend & Cloud Infrastructure Engineer',
+    bio: 'Designing high-throughput REST APIs, database indexing strategies, and containerized deployments.',
+    skills: ['Node.js', 'Express', 'MongoDB', 'Docker', 'Python'],
+    experienceYears: 5,
+    location: 'Osaka, Japan',
+    availability: 'actively_looking',
+    education: [
+      {
+        id: 'edu-3',
+        degree: 'M.Eng.',
+        fieldOfStudy: 'Software Engineering',
+        institution: 'Osaka University',
+        graduationYear: 2023,
+      },
+    ],
+    profileViewsCount: 68,
+    feedbackCount: 9,
+    invitationsCount: 6,
+  },
+];

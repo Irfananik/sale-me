@@ -1,0 +1,36 @@
+export type UserRole = 'candidate' | 'recruiter' | 'admin';
+
+export type AccountStatus = 'active' | 'suspended' | 'pending_approval';
+
+export interface EducationItem {
+  id: string;
+  degree: string;
+  fieldOfStudy: string;
+  institution: string;
+  graduationYear: number;
+}
+
+export interface CandidateProfileData {
+  id: string;
+  fullName: string;
+  headline: string;
+  bio: string;
+  skills: string[];
+  experienceYears: number;
+  location: string;
+  availability: 'actively_looking' | 'open_to_offers' | 'not_available';
+  education: EducationItem[];
+  profileViewsCount: number;
+  feedbackCount: number;
+  invitationsCount: number;
+}
+
+export interface RecruiterProfileData {
+  id: string;
+  companyName: string;
+  industry: string;
+  companySize: string;
+  location: string;
+  hiringFocus: string[];
+  about: string;
+}
