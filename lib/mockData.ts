@@ -67,4 +67,120 @@ export const MOCK_CANDIDATES: CandidateProfileData[] = [
     feedbackCount: 9,
     invitationsCount: 6,
   },
+   {
+    id: 'cand-4',
+    fullName: 'Vanilling Vanilla',
+    headline: 'OS Engineer | Cloud & DevOps Specialist',
+    bio: 'Designing high-throughput REST APIs, database indexing strategies, and containerized deployments.',
+    skills: ['C', 'C++', 'Linux', 'Docker', 'Python'],
+    experienceYears: 5,
+    location: 'Osaka, Japan',
+    availability: 'actively_looking',
+    education: [
+      {
+        id: 'edu-4',
+        degree: 'M.Eng.',
+        fieldOfStudy: 'Software Engineering',
+        institution: 'Osaka University',
+        graduationYear: 2023,
+      },
+    ],
+    profileViewsCount: 68,
+    feedbackCount: 9,
+    invitationsCount: 6,
+  },
+];
+
+
+export interface ProfileViewItem {
+  id: string;
+  recruiterName: string;
+  companyName: string;
+  roleTitle: string;
+  viewedAt: string;
+}
+
+export interface FeedbackNoteItem {
+  id: string;
+  recruiterName: string;
+  companyName: string;
+  comment: string;
+  createdAt: string;
+}
+
+export interface InterviewInviteItem {
+  id: string;
+  companyName: string;
+  recruiterName: string;
+  jobRole: string;
+  message: string;
+  status: 'pending' | 'accepted' | 'declined';
+  sentAt: string;
+}
+
+export const MOCK_PROFILE_VIEWS: ProfileViewItem[] = [
+  {
+    id: 'view-1',
+    recruiterName: 'Haruka Sato',
+    companyName: 'Kyoto Cloud Labs',
+    roleTitle: 'Senior Technical Recruiter',
+    viewedAt: '2 hours ago',
+  },
+  {
+    id: 'view-2',
+    recruiterName: 'Marcus Vance',
+    companyName: 'NextWave FinTech',
+    roleTitle: 'Engineering Manager',
+    viewedAt: '1 day ago',
+  },
+  {
+    id: 'view-3',
+    recruiterName: 'Yuki Tanaka',
+    companyName: 'Kansai Digital Systems',
+    roleTitle: 'Talent Acquisition Lead',
+    viewedAt: '3 days ago',
+  },
+];
+
+// MOCK_FEEDBACK_NOTES
+export const MOCK_FEEDBACK_NOTES: FeedbackNoteItem[] = [
+  {
+    id: 'fb-1',
+    recruiterName: 'Haruka Sato',
+    companyName: 'Kyoto Cloud Labs',
+    comment:
+      'Strong Next.js and TypeScript portfolio. Adding a live deployment link or architecture diagram for your MongoDB projects would make your profile stand out even more.',
+    createdAt: '2 hours ago',
+  },
+  {
+    id: 'fb-2',
+    recruiterName: 'Marcus Vance',
+    companyName: 'NextWave FinTech',
+    comment:
+      'Great full-stack foundation. We are actively looking for engineers comfortable with App Router server actions.',
+    createdAt: '1 day ago',
+  },
+];
+
+export const MOCK_INTERVIEW_INVITES: InterviewInviteItem[] = [
+  {
+    id: 'inv-1',
+    companyName: 'Kyoto Cloud Labs',
+    recruiterName: 'Haruka Sato',
+    jobRole: 'Full-Stack Web Developer (Next.js / Node.js)',
+    message:
+      'Hi! We reviewed your profile on sale-me and would love to invite you for a 30-minute technical chat with our engineering team next week.',
+    status: 'pending',
+    sentAt: '1 hour ago',
+  },
+  {
+    id: 'inv-2',
+    companyName: 'NextWave FinTech',
+    recruiterName: 'Marcus Vance',
+    jobRole: 'Frontend Engineer (React / TypeScript)',
+    message:
+      'Your UI architecture skills match an upcoming product launch. Are you available for an introductory call?',
+    status: 'accepted',
+    sentAt: '2 days ago',
+  },
 ];

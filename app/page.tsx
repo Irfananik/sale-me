@@ -59,14 +59,14 @@ export default function HomePage() {
       )}
 
       {/* 3-Column Layout matching your wireframe */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         {/* Left SUB CONTENT (3 columns) */}
         <div className="lg:col-span-3">
           <LeftSubContent />
         </div>
 
         {/* Center CONTENT (6 columns) */}
-        <section className="space-y-4 lg:col-span-6">
+        <section className="space-y-4 lg:col-span-6 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:self-start lg:pr-2">
           <SearchAndFilter
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}

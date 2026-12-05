@@ -1,9 +1,12 @@
 import Link from 'next/link';
 import { UserPlus, Eye, MessageSquare, CalendarCheck, TrendingUp, Users } from 'lucide-react';
 
+const STICKY_SIDEBAR_CLASSES =
+  'space-y-4 lg:sticky lg:top-20 lg:self-start';
+
 export function LeftSubContent() {
   return (
-    <aside className="space-y-4">
+    <aside className={STICKY_SIDEBAR_CLASSES}>
       {/* Role Quick Card */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex items-center gap-3">
@@ -62,7 +65,7 @@ export function LeftSubContent() {
 
 export function RightSubContent({ totalCandidates }: { totalCandidates: number }) {
   return (
-    <aside className="space-y-4">
+    <aside className={STICKY_SIDEBAR_CLASSES}>
       {/* Live Feed Stats */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">
