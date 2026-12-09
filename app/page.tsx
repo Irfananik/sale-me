@@ -5,7 +5,10 @@ import { MOCK_CANDIDATES } from '@/lib/mockData';
 import { CandidateProfileData } from '@/types';
 import SearchAndFilter from '@/components/recruiter/SearchAndFilter';
 import CandidateCard from '@/components/recruiter/CandidateCard';
-import { LeftSubContent, RightSubContent } from '@/components/shared/Sidebars';
+import {
+  RecruiterLeftSidebar,
+  RecruiterRightSidebar,
+} from '@/components/shared/RecruiterSidebars';
 
 export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -62,7 +65,7 @@ export default function HomePage() {
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         {/* Left SUB CONTENT (3 columns) */}
         <div className="lg:col-span-3">
-          <LeftSubContent />
+          <RecruiterLeftSidebar />
         </div>
 
         {/* Center CONTENT (6 columns) */}
@@ -111,7 +114,7 @@ export default function HomePage() {
 
         {/* Right SUB CONTENT (3 columns) */}
         <div className="lg:col-span-3">
-          <RightSubContent totalCandidates={MOCK_CANDIDATES.length} />
+          <RecruiterRightSidebar totalCandidates={MOCK_CANDIDATES.length} />
         </div>
       </div>
     </div>

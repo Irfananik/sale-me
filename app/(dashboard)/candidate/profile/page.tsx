@@ -2,7 +2,10 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { MOCK_CANDIDATES } from '@/lib/mockData';
 import CandidateProfileForm from '@/components/form/CandidateProfileForm';
-import { LeftSubContent, RightSubContent } from '@/components/shared/Sidebars';
+import {
+  CandidateLeftSidebar,
+  CandidateRightSidebar,
+} from '@/components/shared/CandidateSidebars';
 
 export default function CandidateProfilePage() {
   return (
@@ -10,7 +13,7 @@ export default function CandidateProfilePage() {
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         {/* Left Sticky Sidebar */}
         <div className="lg:col-span-3">
-          <LeftSubContent />
+          <CandidateLeftSidebar />
         </div>
 
         {/* Center Main Content */}
@@ -36,7 +39,7 @@ export default function CandidateProfilePage() {
 
         {/* Right Sticky Sidebar */}
         <div className="lg:col-span-3">
-          <RightSubContent totalCandidates={MOCK_CANDIDATES.length} />
+          <CandidateRightSidebar />
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { Briefcase, UserCheck, ShieldCheck, Menu, X } from 'lucide-react';
 import { useState } from 'react';
@@ -11,7 +12,7 @@ export default function Navbar() {
 
   const navLinks = [
     { href: '/candidate', label: 'Candidate Hub', icon: UserCheck },
-    { href: '/recruiter/feed', label: 'Talent Feed', icon: Briefcase },
+    { href: '/', label: 'Talent Feed', icon: Briefcase },
     { href: '/admin', label: 'Admin', icon: ShieldCheck },
   ];
 
@@ -32,7 +33,8 @@ export default function Navbar() {
         <nav className="hidden items-center gap-1 md:flex">
           {navLinks.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname?.startsWith(item.href);
+            const isActive =
+              item.href === '/' ? pathname === '/' : pathname?.startsWith(item.href);
             return (
               <Link
                 key={item.href}
@@ -54,16 +56,37 @@ export default function Navbar() {
         <div className="hidden items-center gap-3 md:flex">
           <Link
             href="/login"
-            className="rounded-lg px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+              pathname === '/login'
+                ? 'bg-slate-100 text-indigo-700'
+                : 'text-slate-700 hover:bg-slate-100'
+            }`}
           >
             Log in
           </Link>
           <Link
             href="/register"
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-700"
+            className={`rounded-lg px-4 py-2 text-sm font-medium text-white shadow-sm transition ${
+              pathname === '/register'
+                ? 'bg-indigo-700 ring-2 ring-indigo-300'
+                : 'bg-indigo-600 hover:bg-indigo-700'
+            }`}
           >
             Get Started
           </Link>
+          <div
+            aria-label="Demo profile: Kenji Takahashi"
+            className="flex items-center gap-2 border-l border-slate-200 pl-3"
+          >
+            <Image
+              src="/profile-avatar.svg"
+              alt="Kenji Takahashi profile photo"
+              width={32}
+              height={32}
+              className="h-8 w-8 rounded-full ring-2 ring-slate-100"
+            />
+            <span className="text-sm font-semibold text-slate-700">Takahashi</span>
+          </div>
         </div>
 
         {/* Mobile Toggle */}
@@ -81,14 +104,33 @@ export default function Navbar() {
       {mobileOpen && (
         <div className="border-t border-slate-200 bg-white px-4 py-4 md:hidden">
           <div className="flex flex-col space-y-2">
+            <div className="flex items-center gap-3 border-b border-slate-100 px-3 pb-3">
+              <Image
+                src="/profile-avatar.svg"
+                alt="Kenji Takahashi profile photo"
+                width={40}
+                height={40}
+                className="h-10 w-10 rounded-full ring-2 ring-slate-100"
+              />
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Takahashi</p>
+                <p className="text-xs text-slate-500">Demo profile</p>
+              </div>
+            </div>
             {navLinks.map((item) => {
               const Icon = item.icon;
+              const isActive =
+                item.href === '/' ? pathname === '/' : pathname?.startsWith(item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                  className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                    isActive
+                      ? 'bg-indigo-50 text-indigo-700'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
                 >
                   <Icon className="h-4 w-4" />
                   {item.label}
@@ -99,14 +141,22 @@ export default function Navbar() {
               <Link
                 href="/login"
                 onClick={() => setMobileOpen(false)}
-                className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-center text-sm font-medium text-slate-700"
+                className={`flex-1 rounded-lg border px-3 py-2 text-center text-sm font-medium transition ${
+                  pathname === '/login'
+                    ? 'border-indigo-200 bg-slate-100 text-indigo-700'
+                    : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
               >
                 Log in
               </Link>
               <Link
                 href="/register"
                 onClick={() => setMobileOpen(false)}
-                className="flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-center text-sm font-medium text-white"
+                className={`flex-1 rounded-lg px-3 py-2 text-center text-sm font-medium text-white transition ${
+                  pathname === '/register'
+                    ? 'bg-indigo-700 ring-2 ring-indigo-300'
+                    : 'bg-indigo-600 hover:bg-indigo-700'
+                }`}
               >
                 Get Started
               </Link>

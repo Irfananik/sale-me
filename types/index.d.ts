@@ -13,6 +13,7 @@ export interface EducationItem {
 export interface CandidateProfileData {
   id: string;
   fullName: string;
+  avatarUrl?: string;
   headline: string;
   bio: string;
   skills: string[];

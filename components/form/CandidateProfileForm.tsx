@@ -1,15 +1,37 @@
 'use client';
 
 import { useState } from 'react';
-import { Plus, X, Save, CheckCircle2, GraduationCap } from 'lucide-react';
+import {
+  Plus,
+  X,
+  Save,
+  CheckCircle2,
+  GraduationCap,
+  Upload,
+  AlertCircle,
+  Trash2,
+} from 'lucide-react';
 import { CandidateProfileData, EducationItem } from '@/types';
 
 interface CandidateProfileFormProps {
   initialData: CandidateProfileData;
 }
 
+const MAX_PHOTO_SIZE_BYTES = 100 * 1024; // 100 KB (102,400 bytes)
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'CN';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export default function CandidateProfileForm({ initialData }: CandidateProfileFormProps) {
   const [fullName, setFullName] = useState(initialData.fullName);
+  const [avatarUrl, setAvatarUrl] = useState(initialData.avatarUrl || '');
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoMeta, setPhotoMeta] = useState<string | null>(null);
   const [headline, setHeadline] = useState(initialData.headline);
   const [bio, setBio] = useState(initialData.bio);
   const [location, setLocation] = useState(initialData.location);
@@ -19,6 +41,41 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
   const [skillInput, setSkillInput] = useState('');
   const [education, setEducation] = useState<EducationItem[]>(initialData.education);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    setPhotoError(null);
+
+    if (!file) return;
+
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      e.target.value = '';
+      setPhotoError('Please choose a JPG, PNG, or WebP image file.');
+      return;
+    }
+
+    if (file.size >= MAX_PHOTO_SIZE_BYTES) {
+      e.target.value = '';
+      const sizeKb = (file.size / 1024).toFixed(1);
+      setPhotoError(`Photo is ${sizeKb} KB. It must be less than 100 KB.`);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setAvatarUrl(reader.result);
+        setPhotoMeta(`${file.name} (${(file.size / 1024).toFixed(1)} KB)`);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemovePhoto = () => {
+    setAvatarUrl('');
+    setPhotoMeta(null);
+    setPhotoError(null);
+  };
 
   const handleAddSkill = () => {
     const trimmed = skillInput.trim();
@@ -61,6 +118,7 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (photoError) return;
     // In Month 2, this will call a Next.js Server Action to persist to MongoDB
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 3500);
@@ -74,6 +132,65 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
           Profile saved locally! (Ready to connect to MongoDB in Month 2)
         </div>
       )}
+
+      {/* Profile Photo Card */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+        <h2 className="text-sm font-bold text-slate-900">Profile Photo</h2>
+        <p className="text-xs text-slate-500">
+          JPG, PNG, or WebP — must be less than 100 KB
+        </p>
+
+        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
+          {avatarUrl ? (
+            <img
+              src={avatarUrl}
+              alt={fullName || 'Candidate preview'}
+              className="h-20 w-20 shrink-0 rounded-full border border-slate-200 object-cover"
+            />
+          ) : (
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-lg font-bold text-indigo-700 ring-1 ring-indigo-200">
+              {getInitials(fullName)}
+            </div>
+          )}
+
+          <div className="flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
+                <Upload className="h-3.5 w-3.5 text-indigo-600" />
+                <span>Choose Photo (&lt; 100 KB)</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handlePhotoChange}
+                  className="hidden"
+                />
+              </label>
+
+              {avatarUrl && (
+                <button
+                  type="button"
+                  onClick={handleRemovePhoto}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remove
+                </button>
+              )}
+            </div>
+
+            {photoMeta && !photoError && (
+              <p className="text-xs font-medium text-emerald-700">Selected: {photoMeta}</p>
+            )}
+
+            {photoError && (
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-rose-600">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>{photoError}</span>
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* Basic Details Card */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">

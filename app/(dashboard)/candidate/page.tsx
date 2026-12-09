@@ -18,7 +18,7 @@ import {
   MOCK_INTERVIEW_INVITES,
   InterviewInviteItem,
 } from '@/lib/mockData';
-import { LeftSubContent, RightSubContent } from '@/components/shared/Sidebars';
+import { CandidateLeftSidebar, CandidateRightSidebar } from '@/components/shared/CandidateSidebars';
 
 export default function CandidateDashboardPage() {
   const candidate = MOCK_CANDIDATES[0];
@@ -35,7 +35,7 @@ export default function CandidateDashboardPage() {
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         {/* Left Sticky Sidebar */}
         <div className="lg:col-span-3">
-          <LeftSubContent />
+          <CandidateLeftSidebar />
         </div>
 
         {/* Center Main Content */}
@@ -187,7 +187,7 @@ export default function CandidateDashboardPage() {
 
         {/* Right Sticky Sidebar */}
         <div className="lg:col-span-3">
-          <RightSubContent totalCandidates={MOCK_CANDIDATES.length} />
+          <CandidateRightSidebar />
         </div>
       </div>
     </div>
