@@ -1,12 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Briefcase, UserCheck, ShieldCheck, Globe, ArrowUpRight } from 'lucide-react';
 
 export default function Footer() {
-  const currentYear = new Date().getFullYear();
+  const [currentYear, setCurrentYear] = useState<number | null>(null);
   const [logoError, setLogoError] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setCurrentYear(new Date().getFullYear());
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, []);
 
   return (
     <footer className="mt-12 border-t border-slate-200 bg-white text-slate-600">
@@ -133,7 +141,9 @@ export default function Footer() {
 
         {/* Bottom Legal & Academic Attribution Bar */}
         <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-slate-100 pt-6 text-xs text-slate-500 sm:flex-row">
-          <p>&copy; {currentYear} sale-me Platform. All rights reserved.</p>
+          <p>
+            &copy;{currentYear ? ` ${currentYear}` : ''} sale-me Platform. All rights reserved.
+          </p>
 
           <div className="flex flex-wrap items-center gap-5">
             <span className="inline-flex items-center gap-1 text-slate-500">
