@@ -10,6 +10,17 @@ export interface EducationItem {
   graduationYear: number;
 }
 
+export interface WorkHistoryItem {
+  id: string;
+  jobTitle: string;
+  company: string;
+  location: string;
+  startDate: string;
+  endDate: string;
+  isCurrent: boolean;
+  description: string;
+}
+
 export interface CandidateProfileData {
   id: string;
   fullName: string;
@@ -21,6 +32,8 @@ export interface CandidateProfileData {
   location: string;
   availability: 'actively_looking' | 'open_to_offers' | 'not_available';
   education: EducationItem[];
+  workHistory?: WorkHistoryItem[];
+  isFreshGraduate?: boolean;
   profileViewsCount: number;
   feedbackCount: number;
   invitationsCount: number;
