@@ -10,6 +10,27 @@ export interface EducationItem {
   graduationYear: number;
 }
 
+export interface FeedbackNoteItem {
+  id: string;
+  candidateId?: string;
+  recruiterName: string;
+  companyName: string;
+  comment: string;
+  createdAt: string;
+}
+
+export interface InterviewInviteItem {
+  id: string;
+  candidateId?: string;
+  companyName: string;
+  recruiterName: string;
+  jobRole: string;
+  message: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt?: string;
+  sentAt?: string;
+}
+
 export interface WorkHistoryItem {
   id: string;
   jobTitle: string;

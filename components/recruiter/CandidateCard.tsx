@@ -11,26 +11,43 @@ interface CandidateCardProps {
 
 export default function CandidateCard({ candidate, onInviteClick }: CandidateCardProps) {
   const availabilityBadge = {
-    actively_looking: { label: 'Actively Looking', style: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20' },
-    open_to_offers: { label: 'Open to Offers', style: 'bg-amber-50 text-amber-700 ring-amber-600/20' },
-    not_available: { label: 'Not Available', style: 'bg-slate-100 text-slate-600 ring-slate-500/20' },
+    actively_looking: {
+      label: 'Actively Looking',
+      style: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+    },
+    open_to_offers: {
+      label: 'Open to Offers',
+      style: 'bg-amber-50 text-amber-700 ring-amber-600/20',
+    },
+    not_available: {
+      label: 'Not Available',
+      style: 'bg-slate-100 text-slate-600 ring-slate-500/20',
+    },
   }[candidate.availability];
 
-  // Generate initials for the left square avatar box
   const initials = candidate.fullName
     .split(' ')
+    .filter(Boolean)
     .map((n) => n[0])
-    .join('')
     .slice(0, 2)
+    .join('')
     .toUpperCase();
 
   return (
     <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-indigo-300 hover:shadow-sm">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-        {/* Left Square Box (Matches Wireframe X-Box) */}
-        <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-indigo-50 text-xl font-bold text-indigo-700">
-          {initials}
-        </div>
+        {/* Candidate Avatar */}
+        {candidate.avatarUrl ? (
+          <img
+            src={candidate.avatarUrl}
+            alt={candidate.fullName}
+            className="h-16 w-16 shrink-0 rounded-full border border-slate-200 object-cover"
+          />
+        ) : (
+          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-base font-bold text-indigo-700 ring-1 ring-indigo-200">
+            {initials || 'CN'}
+          </div>
+        )}
 
         {/* Right Details Section */}
         <div className="min-w-0 flex-1">

@@ -1,4 +1,4 @@
-import mongoose, { Schema, Model, Document, Types } from 'mongoose';
+import mongoose, { Schema, Model, Document } from 'mongoose';
 
 export interface IEducation {
   degree: string;
@@ -9,8 +9,9 @@ export interface IEducation {
 
 export interface IWorkExperience {
   jobTitle: string;
-  companyName: string;
-  employmentType: 'Full-time' | 'Part-time' | 'Internship' | 'Contract' | 'Freelance';
+  company: string;
+  companyName?: string;
+  location: string;
   startDate: string;
   endDate: string;
   isCurrent: boolean;
@@ -23,7 +24,7 @@ export type AvailabilityStatus =
   | 'not_available';
 
 export interface ICandidateProfile extends Document {
-  userId?: Types.ObjectId;
+  userId?: string;
   fullName: string;
   avatarUrl?: string;
   headline: string;
@@ -34,6 +35,7 @@ export interface ICandidateProfile extends Document {
   availability: AvailabilityStatus;
   education: IEducation[];
   workHistory: IWorkExperience[];
+  isFreshGraduate: boolean;
   profileViewsCount: number;
   feedbackCount: number;
   invitationsCount: number;
@@ -51,15 +53,11 @@ const EducationSchema = new Schema<IEducation>(
   { _id: false }
 );
 
-const WorkExperienceSchema = new Schema<IWorkExperience>(
+const WorkHistorySchema = new Schema<IWorkExperience>(
   {
     jobTitle: { type: String, required: true, trim: true },
-    companyName: { type: String, required: true, trim: true },
-    employmentType: {
-      type: String,
-      enum: ['Full-time', 'Part-time', 'Internship', 'Contract', 'Freelance'],
-      default: 'Full-time',
-    },
+    company: { type: String, default: '', trim: true },
+    location: { type: String, default: '' },
     startDate: { type: String, default: '' },
     endDate: { type: String, default: '' },
     isCurrent: { type: Boolean, default: false },
@@ -70,7 +68,7 @@ const WorkExperienceSchema = new Schema<IWorkExperience>(
 
 const CandidateProfileSchema = new Schema<ICandidateProfile>(
   {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
+    userId: { type: String, index: true },
     fullName: { type: String, required: true, trim: true },
     avatarUrl: { type: String, default: '' },
     headline: { type: String, required: true, trim: true },
@@ -84,7 +82,8 @@ const CandidateProfileSchema = new Schema<ICandidateProfile>(
       default: 'actively_looking',
     },
     education: [EducationSchema],
-    workHistory: [WorkExperienceSchema],
+    workHistory: [WorkHistorySchema],
+    isFreshGraduate: { type: Boolean, default: false },
     profileViewsCount: { type: Number, default: 0 },
     feedbackCount: { type: Number, default: 0 },
     invitationsCount: { type: Number, default: 0 },

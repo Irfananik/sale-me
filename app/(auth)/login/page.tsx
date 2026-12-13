@@ -4,23 +4,37 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { LogIn, Mail, Lock } from 'lucide-react';
-import { UserRole } from '@/types';
+import { signIn } from '@/lib/auth-client';
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<Exclude<UserRole, 'admin'>>('candidate');
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isPending, setIsPending] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStatusMessage(`Signed in as ${role} (${email || 'demo user'}). Redirecting...`);
+    setErrorMessage(null);
+    setIsPending(true);
 
-    const targetRoute = role === 'recruiter' ? '/' : '/candidate';
-    setTimeout(() => {
-      router.push(targetRoute);
-    }, 900);
+    try {
+      const result = await signIn.email({ email: email.trim(), password });
+      if (result.error) {
+        setErrorMessage(result.error.message ?? 'Unable to sign in.');
+        return;
+      }
+
+      const role = result.data.user.role;
+      const targetRoute =
+        role === 'admin' ? '/admin' : role === 'candidate' ? '/candidate' : '/';
+      router.replace(targetRoute);
+      router.refresh();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to sign in.');
+    } finally {
+      setIsPending(false);
+    }
   };
 
   return (
@@ -37,44 +51,13 @@ export default function LoginPage() {
         </p>
       </div>
 
-      {statusMessage && (
-        <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
-          {statusMessage}
+      {errorMessage && (
+        <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+          {errorMessage}
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-        {/* Role Selector for Prototype Testing */}
-        <div>
-          <label className="block text-xs font-semibold text-slate-700">
-            Continue As
-          </label>
-          <div className="mt-1.5 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setRole('candidate')}
-              className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
-                role === 'candidate'
-                  ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              Candidate
-            </button>
-            <button
-              type="button"
-              onClick={() => setRole('recruiter')}
-              className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
-                role === 'recruiter'
-                  ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              Recruiter
-            </button>
-          </div>
-        </div>
-
         {/* Email */}
         <div>
           <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700">
@@ -115,10 +98,11 @@ export default function LoginPage() {
 
         <button
           type="submit"
-          className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+          disabled={isPending}
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           <LogIn className="h-4 w-4" />
-          Sign In
+          {isPending ? 'Signing in...' : 'Sign In'}
         </button>
       </form>
 

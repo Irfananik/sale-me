@@ -13,8 +13,8 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { MOCK_FEEDBACK_NOTES, FeedbackNoteItem } from '@/lib/mockData';
-import { AccountStatus, UserRole } from '@/types';
+import { MOCK_FEEDBACK_NOTES } from '@/lib/mockData';
+import { AccountStatus, FeedbackNoteItem, UserRole } from '@/types';
 
 interface ManagedUserRow {
   id: string;

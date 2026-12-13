@@ -1,4 +1,8 @@
-import { CandidateProfileData } from '@/types';
+import {
+  CandidateProfileData,
+  FeedbackNoteItem,
+  InterviewInviteItem,
+} from '@/types';
 
 export const MOCK_CANDIDATES: CandidateProfileData[] = [
   {
@@ -111,24 +115,6 @@ export interface ProfileViewItem {
   companyName: string;
   roleTitle: string;
   viewedAt: string;
-}
-
-export interface FeedbackNoteItem {
-  id: string;
-  recruiterName: string;
-  companyName: string;
-  comment: string;
-  createdAt: string;
-}
-
-export interface InterviewInviteItem {
-  id: string;
-  companyName: string;
-  recruiterName: string;
-  jobRole: string;
-  message: string;
-  status: 'pending' | 'accepted' | 'declined';
-  sentAt: string;
 }
 
 export const MOCK_PROFILE_VIEWS: ProfileViewItem[] = [

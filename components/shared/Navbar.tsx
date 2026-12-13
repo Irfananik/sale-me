@@ -2,19 +2,58 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { usePathname } from 'next/navigation';
-import { Briefcase, UserCheck, ShieldCheck, Menu, X } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import {
+  Briefcase,
+  UserCheck,
+  ShieldCheck,
+  UserCircle2,
+  Menu,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
+import { signOut, useSession } from '@/lib/auth-client';
 
 export default function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { data: session, isPending } = useSession();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const user = session?.user as
+    | {
+        id: string;
+        name: string;
+        email: string;
+        image?: string | null;
+        role?: string;
+        companyName?: string;
+      }
+    | undefined;
 
   const navLinks = [
     { href: '/candidate', label: 'Candidate Hub', icon: UserCheck },
     { href: '/', label: 'Talent Feed', icon: Briefcase },
     { href: '/admin', label: 'Admin', icon: ShieldCheck },
   ];
+
+  const handleSignOut = async () => {
+    setAuthError(null);
+    try {
+      const result = await signOut();
+      if (result.error) {
+        setAuthError(result.error.message ?? 'Unable to sign out.');
+        return;
+      }
+
+      setMobileOpen(false);
+      router.replace('/login');
+      router.refresh();
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Unable to sign out.');
+    }
+  };
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -30,7 +69,10 @@ export default function Navbar() {
             className="h-20 w-20 object-contain"
           />
           <span className="-ml-5 text-xl font-bold tracking-tight text-slate-900">
-            sale<span className="bg-gradient-to-r from-orange-500 to-violet-600 bg-clip-text text-transparent">-me</span>
+            sale
+            <span className="bg-gradient-to-r from-orange-500 to-violet-600 bg-clip-text text-transparent">
+              -me
+            </span>
           </span>
         </Link>
 
@@ -59,39 +101,61 @@ export default function Navbar() {
 
         {/* Auth Actions */}
         <div className="hidden items-center gap-3 md:flex">
-          <Link
-            href="/login"
-            className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
-              pathname === '/login'
-                ? 'bg-gradient-to-r from-orange-50 to-violet-50 text-violet-700'
-                : 'text-slate-700 hover:bg-orange-50 hover:text-violet-700'
-            }`}
-          >
-            Log in
-          </Link>
-          <Link
-            href="/register"
-            className={`rounded-lg px-4 py-2 text-sm font-medium text-white shadow-sm transition ${
-              pathname === '/register'
-                ? 'bg-gradient-to-r from-orange-500 via-pink-500 to-violet-600 ring-2 ring-pink-300'
-                : 'bg-gradient-to-r from-orange-500 via-pink-500 to-violet-600 hover:brightness-110'
-            }`}
-          >
-            Get Started
-          </Link>
-          <div
-            aria-label="Demo profile: Kenji Takahashi"
-            className="flex items-center gap-2 border-l border-slate-200 pl-3"
-          >
-            <Image
-              src="/profile-avatar.svg"
-              alt="Kenji Takahashi profile photo"
-              width={32}
-              height={32}
-              className="h-8 w-8 rounded-full ring-2 ring-slate-100"
-            />
-            <span className="text-sm font-semibold text-slate-700">Takahashi</span>
-          </div>
+          {!isPending &&
+            (user ? (
+              <>
+                <Link
+                  href={user.role === 'candidate' ? '/candidate/profile' : '/'}
+                  className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                >
+                  {user.image ? (
+                    <img
+                      src={user.image}
+                      alt={user.name}
+                      className="h-6 w-6 rounded-full border border-slate-200 object-cover"
+                    />
+                  ) : user.role === 'admin' ? (
+                    <ShieldCheck className="h-4 w-4 text-indigo-600" />
+                  ) : (
+                    <UserCircle2 className="h-4 w-4 text-indigo-600" />
+                  )}
+                  <span className="max-w-[120px] truncate">{user.name}</span>
+                  <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-indigo-700">
+                    {user.role || 'member'}
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  className="rounded-lg px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-orange-50 hover:text-violet-700"
+                >
+                  Log out
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/login"
+                  className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+                    pathname === '/login'
+                      ? 'bg-gradient-to-r from-orange-50 to-violet-50 text-violet-700'
+                      : 'text-slate-700 hover:bg-orange-50 hover:text-violet-700'
+                  }`}
+                >
+                  Sign In
+                </Link>
+                <Link
+                  href="/register"
+                  className={`rounded-lg px-4 py-2 text-sm font-medium text-white shadow-sm transition ${
+                    pathname === '/register'
+                      ? 'bg-gradient-to-r from-orange-500 via-pink-500 to-violet-600 ring-2 ring-pink-300'
+                      : 'bg-gradient-to-r from-orange-500 via-pink-500 to-violet-600 hover:brightness-110'
+                  }`}
+                >
+                  Get Started
+                </Link>
+              </>
+            ))}
         </div>
 
         {/* Mobile Toggle */}
@@ -109,19 +173,21 @@ export default function Navbar() {
       {mobileOpen && (
         <div className="border-t border-slate-200 bg-white px-4 py-4 md:hidden">
           <div className="flex flex-col space-y-2">
-            <div className="flex items-center gap-3 border-b border-slate-100 px-3 pb-3">
-              <Image
-                src="/profile-avatar.svg"
-                alt="Kenji Takahashi profile photo"
-                width={40}
-                height={40}
-                className="h-10 w-10 rounded-full ring-2 ring-slate-100"
-              />
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Takahashi</p>
-                <p className="text-xs text-slate-500">Demo profile</p>
+            {user && (
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-3 pb-3">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">{user.name}</p>
+                  <p className="text-xs capitalize text-violet-700">{user.role}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  className="rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-orange-50 hover:text-violet-700"
+                >
+                  Log out
+                </button>
               </div>
-            </div>
+            )}
             {navLinks.map((item) => {
               const Icon = item.icon;
               const isActive =
@@ -142,30 +208,37 @@ export default function Navbar() {
                 </Link>
               );
             })}
-            <div className="mt-2 flex gap-2 border-t border-slate-100 pt-3">
-              <Link
-                href="/login"
-                onClick={() => setMobileOpen(false)}
-                className={`flex-1 rounded-lg border px-3 py-2 text-center text-sm font-medium transition ${
-                  pathname === '/login'
-                    ? 'border-pink-200 bg-gradient-to-r from-orange-50 to-violet-50 text-violet-700'
-                    : 'border-slate-300 text-slate-700 hover:border-pink-200 hover:bg-orange-50 hover:text-violet-700'
-                }`}
-              >
-                Log in
-              </Link>
-              <Link
-                href="/register"
-                onClick={() => setMobileOpen(false)}
-                className={`flex-1 rounded-lg px-3 py-2 text-center text-sm font-medium text-white transition ${
-                  pathname === '/register'
-                    ? 'bg-gradient-to-r from-orange-500 via-pink-500 to-violet-600 ring-2 ring-pink-300'
-                    : 'bg-gradient-to-r from-orange-500 via-pink-500 to-violet-600 hover:brightness-110'
-                }`}
-              >
-                Get Started
-              </Link>
-            </div>
+            {!user && !isPending && (
+              <div className="mt-2 flex gap-2 border-t border-slate-100 pt-3">
+                <Link
+                  href="/login"
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex-1 rounded-lg border px-3 py-2 text-center text-sm font-medium transition ${
+                    pathname === '/login'
+                      ? 'border-pink-200 bg-gradient-to-r from-orange-50 to-violet-50 text-violet-700'
+                      : 'border-slate-300 text-slate-700 hover:border-pink-200 hover:bg-orange-50 hover:text-violet-700'
+                  }`}
+                >
+                  Sign In
+                </Link>
+                <Link
+                  href="/register"
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex-1 rounded-lg px-3 py-2 text-center text-sm font-medium text-white transition ${
+                    pathname === '/register'
+                      ? 'bg-gradient-to-r from-orange-500 via-pink-500 to-violet-600 ring-2 ring-pink-300'
+                      : 'bg-gradient-to-r from-orange-500 via-pink-500 to-violet-600 hover:brightness-110'
+                  }`}
+                >
+                  Get Started
+                </Link>
+              </div>
+            )}
+            {authError && (
+              <p role="alert" className="mt-2 text-xs font-medium text-rose-700">
+                {authError}
+              </p>
+            )}
           </div>
         </div>
       )}

@@ -1,0 +1,424 @@
+'use server';
+
+import { headers } from 'next/headers';
+import { revalidatePath } from 'next/cache';
+import { auth } from '@/lib/auth';
+import { connectDB } from '@/lib/db';
+import { CandidateProfile } from '@/models/CandidateProfile';
+import { FeedbackNote } from '@/models/FeedbackNote';
+import { InterviewInvite } from '@/models/InterviewInvite';
+import {
+  CandidateProfileData,
+  EducationItem,
+  WorkHistoryItem,
+  FeedbackNoteItem,
+  InterviewInviteItem,
+} from '@/types';
+
+interface RawCandidateDoc {
+  _id: { toString(): string };
+  userId?: string;
+  fullName?: string;
+  avatarUrl?: string;
+  headline?: string;
+  bio?: string;
+  skills?: string[];
+  experienceYears?: number;
+  location?: string;
+  availability?: CandidateProfileData['availability'];
+  education?: Array<{
+    degree?: string;
+    fieldOfStudy?: string;
+    institution?: string;
+    graduationYear?: number;
+  }>;
+  workHistory?: Array<{
+    jobTitle?: string;
+    company?: string;
+    companyName?: string;
+    employmentType?: string;
+    location?: string;
+    startDate?: string;
+    endDate?: string;
+    isCurrent?: boolean;
+    description?: string;
+  }>;
+  isFreshGraduate?: boolean;
+  profileViewsCount?: number;
+  feedbackCount?: number;
+  invitationsCount?: number;
+}
+
+interface RawFeedbackDoc {
+  _id: { toString(): string };
+  candidateId: { toString(): string };
+  recruiterName?: string;
+  companyName?: string;
+  comment?: string;
+  createdAt?: Date | string;
+}
+
+interface RawInviteDoc {
+  _id: { toString(): string };
+  candidateId: { toString(): string };
+  recruiterName?: string;
+  companyName?: string;
+  jobRole?: string;
+  message?: string;
+  status?: 'pending' | 'accepted' | 'declined';
+  createdAt?: Date | string;
+}
+
+export interface CandidateDashboardData {
+  candidate: CandidateProfileData;
+  feedback: FeedbackNoteItem[];
+  invitations: InterviewInviteItem[];
+}
+
+export interface CandidateRightSidebarStats {
+  completenessScore: number;
+  missingFields: string[];
+  pendingInvitesCount: number;
+  acceptedInvitesCount: number;
+  totalFeedbackCount: number;
+  topMarketSkills: string[];
+}
+
+function serializeCandidate(doc: RawCandidateDoc): CandidateProfileData {
+  return {
+    id: doc._id.toString(),
+    fullName: doc.fullName || 'Unnamed Candidate',
+    avatarUrl: doc.avatarUrl || '',
+    headline: doc.headline || 'Software Developer',
+    bio: doc.bio || '',
+    skills: Array.isArray(doc.skills) ? doc.skills : [],
+    experienceYears: typeof doc.experienceYears === 'number' ? doc.experienceYears : 0,
+    location: doc.location || 'Kyoto, Japan',
+    availability: doc.availability || 'actively_looking',
+    education: (doc.education || []).map((edu, idx) => ({
+      id: `edu-${idx}`,
+      degree: edu.degree || '',
+      fieldOfStudy: edu.fieldOfStudy || '',
+      institution: edu.institution || '',
+      graduationYear: edu.graduationYear || new Date().getFullYear(),
+    })),
+    workHistory: (doc.workHistory || []).map((work, idx) => ({
+      id: `work-${idx}`,
+      jobTitle: work.jobTitle || '',
+      company: work.company || work.companyName || '',
+      employmentType: work.employmentType || 'Full-time',
+      location: work.location || '',
+      startDate: work.startDate || '',
+      endDate: work.endDate || '',
+      isCurrent: Boolean(work.isCurrent),
+      description: work.description || '',
+    })),
+    isFreshGraduate: Boolean(doc.isFreshGraduate),
+    profileViewsCount: doc.profileViewsCount || 0,
+    feedbackCount: doc.feedbackCount || 0,
+    invitationsCount: doc.invitationsCount || 0,
+  };
+}
+
+export async function getActiveCandidateProfile(
+  candidateId?: string
+): Promise<CandidateProfileData | null> {
+  await connectDB();
+
+  if (candidateId) {
+    const byId = await CandidateProfile.findById(candidateId).lean<RawCandidateDoc>();
+    return byId ? serializeCandidate(byId) : null;
+  }
+
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+
+  if (session?.user?.id) {
+    let ownProfile = await CandidateProfile.findOne({
+      userId: session.user.id,
+    }).lean<RawCandidateDoc>();
+
+    if (!ownProfile) {
+      const created = await CandidateProfile.create({
+        userId: session.user.id,
+        fullName: session.user.name || 'New Candidate',
+        avatarUrl: session.user.image || '',
+        headline: 'Full-Stack Web Developer',
+        bio: '',
+        skills: [],
+        experienceYears: 0,
+        location: 'Kyoto, Japan',
+        availability: 'actively_looking',
+        education: [],
+        workHistory: [],
+        isFreshGraduate: false,
+      });
+      ownProfile = created.toObject() as unknown as RawCandidateDoc;
+    }
+
+    return serializeCandidate(ownProfile);
+  }
+
+  const fallback = await CandidateProfile.findOne()
+    .sort({ createdAt: 1 })
+    .lean<RawCandidateDoc>();
+
+  return fallback ? serializeCandidate(fallback) : null;
+}
+
+export interface UpdateCandidateProfileInput {
+  fullName: string;
+  avatarUrl?: string;
+  headline: string;
+  bio?: string;
+  skills: string[];
+  experienceYears: number;
+  location: string;
+  availability: CandidateProfileData['availability'];
+  education: Omit<EducationItem, 'id'>[];
+  workHistory: Omit<WorkHistoryItem, 'id'>[];
+  isFreshGraduate: boolean;
+}
+
+export async function updateCandidateProfile(
+  candidateId: string,
+  payload: UpdateCandidateProfileInput
+): Promise<{ success: boolean; error?: string; profile?: CandidateProfileData }> {
+  try {
+    await connectDB();
+
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session?.user?.id) {
+      return { success: false, error: 'You must be signed in to update a profile.' };
+    }
+
+    const existing = await CandidateProfile.findById(candidateId);
+    if (!existing) {
+      return { success: false, error: 'Candidate profile not found.' };
+    }
+
+    const userRole = (session.user as Record<string, unknown>).role;
+    if (existing.userId && existing.userId !== session.user.id && userRole !== 'admin') {
+      return { success: false, error: 'Unauthorized to edit this profile.' };
+    }
+
+    if (!payload.fullName.trim() || !payload.headline.trim() || !payload.location.trim()) {
+      return {
+        success: false,
+        error: 'Full name, headline, and location are required.',
+      };
+    }
+
+    const normalizedWorkHistory = payload.isFreshGraduate
+      ? []
+      : (payload.workHistory || []).map((work) => ({
+          jobTitle: work.jobTitle.trim(),
+          company: work.company.trim(),
+          location: (work.location || '').trim(),
+          startDate: (work.startDate || '').trim(),
+          endDate: work.isCurrent ? 'Present' : (work.endDate || '').trim(),
+          isCurrent: Boolean(work.isCurrent),
+          description: (work.description || '').trim(),
+        }));
+
+    const updated = await CandidateProfile.findByIdAndUpdate(
+      candidateId,
+      {
+        $set: {
+          userId: existing.userId || session.user.id,
+          fullName: payload.fullName.trim(),
+          avatarUrl: payload.avatarUrl ?? '',
+          headline: payload.headline.trim(),
+          bio: (payload.bio || '').trim(),
+          skills: payload.skills.map((s) => s.trim()).filter(Boolean),
+          experienceYears: payload.isFreshGraduate ? 0 : Math.max(0, Number(payload.experienceYears) || 0),
+          location: payload.location.trim(),
+          availability: payload.availability,
+          education: (payload.education || []).map((edu) => ({
+            degree: edu.degree.trim(),
+            fieldOfStudy: edu.fieldOfStudy.trim(),
+            institution: edu.institution.trim(),
+            graduationYear: Number(edu.graduationYear) || new Date().getFullYear(),
+          })),
+          workHistory: normalizedWorkHistory,
+          isFreshGraduate: Boolean(payload.isFreshGraduate),
+          updatedAt: new Date(),
+        },
+      },
+      { new: true, runValidators: true }
+    ).lean<RawCandidateDoc>();
+
+    if (!updated) {
+      return { success: false, error: 'Failed to update candidate profile.' };
+    }
+
+    if (existing.userId === session.user.id) {
+      await auth.api.updateUser({
+        headers: await headers(),
+        body: {
+          name: payload.fullName.trim(),
+          image: payload.avatarUrl ?? '',
+        },
+      });
+    }
+
+    // Invalidate Talent Hub (/) and all candidate/recruiter views
+    revalidatePath('/', 'layout');
+    revalidatePath('/');
+    revalidatePath('/candidate');
+    revalidatePath('/candidate/profile');
+    revalidatePath('/candidate/insights');
+    revalidatePath(`/recruiter/candidates/${candidateId}`);
+
+    return {
+      success: true,
+      profile: serializeCandidate(updated),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to save profile.';
+    return { success: false, error: message };
+  }
+}
+
+export async function getCandidateDashboardData(): Promise<CandidateDashboardData | null> {
+  const candidate = await getActiveCandidateProfile();
+  if (!candidate) return null;
+
+  await connectDB();
+
+  const [rawFeedback, rawInvites] = await Promise.all([
+    FeedbackNote.find({ candidateId: candidate.id, isFlagged: false })
+      .sort({ createdAt: -1 })
+      .lean<RawFeedbackDoc[]>(),
+    InterviewInvite.find({ candidateId: candidate.id })
+      .sort({ createdAt: -1 })
+      .lean<RawInviteDoc[]>(),
+  ]);
+
+  const feedback: FeedbackNoteItem[] = rawFeedback.map((note) => ({
+    id: note._id.toString(),
+    candidateId: note.candidateId.toString(),
+    recruiterName: note.recruiterName || 'Recruiter',
+    companyName: note.companyName || 'Hiring Partner',
+    comment: note.comment || '',
+    createdAt: note.createdAt
+      ? new Date(note.createdAt).toISOString().split('T')[0]
+      : '',
+  }));
+
+  const invitations: InterviewInviteItem[] = rawInvites.map((invite) => ({
+    id: invite._id.toString(),
+    candidateId: invite.candidateId.toString(),
+    recruiterName: invite.recruiterName || 'Recruiter',
+    companyName: invite.companyName || 'Hiring Partner',
+    jobRole: invite.jobRole || 'Software Engineer',
+    message: invite.message || '',
+    status: invite.status || 'pending',
+    createdAt: invite.createdAt
+      ? new Date(invite.createdAt).toISOString().split('T')[0]
+      : '',
+  }));
+
+  return {
+    candidate,
+    feedback,
+    invitations,
+  };
+}
+
+export async function respondToInterviewInvite(
+  inviteId: string,
+  status: 'accepted' | 'declined'
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    await connectDB();
+
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session?.user?.id) {
+      return { success: false, error: 'You must be signed in to respond.' };
+    }
+
+    const updated = await InterviewInvite.findByIdAndUpdate(
+      inviteId,
+      { $set: { status } },
+      { new: true }
+    );
+
+    if (!updated) {
+      return { success: false, error: 'Invitation not found.' };
+    }
+
+    revalidatePath('/', 'layout');
+    revalidatePath('/candidate');
+    revalidatePath('/candidate/invitations');
+    revalidatePath(`/recruiter/candidates/${updated.candidateId.toString()}`);
+
+    return { success: true };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'Failed to update invitation.';
+    return { success: false, error: message };
+  }
+}
+
+export async function getCandidateRightSidebarStats(
+  candidate: CandidateProfileData
+): Promise<CandidateRightSidebarStats> {
+  await connectDB();
+
+  // 1. Calculate real Profile Completeness %
+  const checks = [
+    { label: 'Profile Photo', passed: Boolean(candidate.avatarUrl?.trim()) },
+    { label: 'Professional Headline', passed: Boolean(candidate.headline?.trim()) },
+    { label: 'Bio Summary', passed: Boolean(candidate.bio?.trim()) },
+    { label: 'Core Skills (3+)', passed: candidate.skills.length >= 3 },
+    { label: 'Education History', passed: candidate.education.length > 0 },
+    {
+      label: 'Work History or Fresh Grad Status',
+      passed: candidate.isFreshGraduate || (candidate.workHistory?.length ?? 0) > 0,
+    },
+  ];
+
+  const passedCount = checks.filter((c) => c.passed).length;
+  const completenessScore = Math.round((passedCount / checks.length) * 100);
+  const missingFields = checks.filter((c) => !c.passed).map((c) => c.label);
+
+  // 2. Fetch live invitation & feedback counts + trending skills from MongoDB
+  const [pendingInvitesCount, acceptedInvitesCount, totalFeedbackCount, skillAgg] =
+    await Promise.all([
+      InterviewInvite.countDocuments({
+        candidateId: candidate.id,
+        status: 'pending',
+      }),
+      InterviewInvite.countDocuments({
+        candidateId: candidate.id,
+        status: 'accepted',
+      }),
+      FeedbackNote.countDocuments({
+        candidateId: candidate.id,
+        isFlagged: false,
+      }),
+      CandidateProfile.aggregate<{ _id: string; count: number }>([
+        { $unwind: '$skills' },
+        { $group: { _id: '$skills', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+        { $limit: 5 },
+      ]),
+    ]);
+
+  return {
+    completenessScore,
+    missingFields,
+    pendingInvitesCount,
+    acceptedInvitesCount,
+    totalFeedbackCount,
+    topMarketSkills: skillAgg.map((item) => item._id),
+  };
+}

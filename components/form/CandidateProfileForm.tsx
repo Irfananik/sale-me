@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Plus,
   X,
@@ -11,8 +12,11 @@ import {
   AlertCircle,
   Trash2,
   Briefcase,
+  Loader2,
 } from 'lucide-react';
+import { authClient } from '@/lib/auth-client';
 import { CandidateProfileData, EducationItem, WorkHistoryItem } from '@/types';
+import { updateCandidateProfile } from '@/actions/candidateActions';
 
 interface CandidateProfileFormProps {
   initialData: CandidateProfileData;
@@ -29,10 +33,12 @@ function getInitials(name: string): string {
 }
 
 export default function CandidateProfileForm({ initialData }: CandidateProfileFormProps) {
+  const router = useRouter();
   const [fullName, setFullName] = useState(initialData.fullName);
   const [avatarUrl, setAvatarUrl] = useState(initialData.avatarUrl || '');
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [photoMeta, setPhotoMeta] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [headline, setHeadline] = useState(initialData.headline);
   const [bio, setBio] = useState(initialData.bio);
   const [location, setLocation] = useState(initialData.location);
@@ -44,10 +50,12 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
   const [workHistory, setWorkHistory] = useState<WorkHistoryItem[]>(initialData.workHistory || []);
   const [isFreshGraduate, setIsFreshGraduate] = useState(initialData.isFreshGraduate || false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [isPending, startTransition] = useTransition();
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     setPhotoError(null);
+    setSubmitError(null);
 
     if (!file) return;
 
@@ -151,18 +159,79 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (photoError) return;
-    // In Month 2, this will call a Next.js Server Action to persist to MongoDB
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 3500);
+    if (photoError || isPending) return;
+
+    setSubmitError(null);
+
+    startTransition(async () => {
+      const normalizedWorkHistory = isFreshGraduate
+        ? []
+        : workHistory.map((item) => ({
+            ...item,
+            endDate: item.isCurrent ? 'Present' : item.endDate,
+          }));
+
+      try {
+        const result = await updateCandidateProfile(initialData.id, {
+          fullName,
+          avatarUrl,
+          headline,
+          bio,
+          location,
+          experienceYears,
+          availability,
+          skills,
+          education,
+          workHistory: normalizedWorkHistory,
+          isFreshGraduate,
+        });
+
+        if (result.success) {
+          const saved = result.profile;
+          if (saved) {
+            setFullName(saved.fullName);
+            setAvatarUrl(saved.avatarUrl || '');
+            setHeadline(saved.headline);
+            setBio(saved.bio);
+            setLocation(saved.location);
+            setExperienceYears(saved.experienceYears);
+            setAvailability(saved.availability);
+            setSkills(saved.skills);
+            setEducation(saved.education);
+            setWorkHistory(saved.workHistory || []);
+            setIsFreshGraduate(saved.isFreshGraduate || false);
+          }
+
+          await authClient.updateUser({
+            name: fullName.trim(),
+            image: avatarUrl || '',
+          });
+
+          setSavedNotice(true);
+          setTimeout(() => setSavedNotice(false), 3500);
+          router.refresh();
+        } else {
+          setSubmitError(result.error || 'Failed to save profile to MongoDB.');
+        }
+      } catch (error) {
+        setSubmitError(error instanceof Error ? error.message : 'Failed to save profile to MongoDB.');
+      }
+    });
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {savedNotice && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          Profile saved locally! (Ready to connect to MongoDB in Month 2)
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          Profile saved to MongoDB and published!
+        </div>
+      )}
+
+      {submitError && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+          <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+          <span>{submitError}</span>
         </div>
       )}
 
@@ -473,7 +542,7 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
                         onChange={(e) => {
                           handleUpdateWorkHistory(work.id, 'isCurrent', e.target.checked);
                           if (e.target.checked) {
-                            handleUpdateWorkHistory(work.id, 'endDate', '');
+                            handleUpdateWorkHistory(work.id, 'endDate', 'Present');
                           }
                         }}
                         className="h-3.5 w-3.5 accent-violet-600"
@@ -496,7 +565,7 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
                     <label className="block text-xs font-medium text-slate-600">End Date</label>
                     <input
                       type="month"
-                      value={work.endDate}
+                      value={work.endDate === 'Present' ? '' : work.endDate}
                       disabled={work.isCurrent}
                       onChange={(e) =>
                         handleUpdateWorkHistory(work.id, 'endDate', e.target.value)
@@ -611,10 +680,15 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
       <div className="flex justify-end">
         <button
           type="submit"
-          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+          disabled={isPending || Boolean(photoError)}
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <Save className="h-4 w-4" />
-          Save &amp; Publish Profile
+          {isPending ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Save className="h-4 w-4" />
+          )}
+          {isPending ? 'Saving...' : 'Save & Publish Profile'}
         </button>
       </div>
     </form>

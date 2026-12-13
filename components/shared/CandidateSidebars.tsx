@@ -7,16 +7,59 @@ import {
   Edit3,
   MessageSquare,
   CalendarCheck,
-  Building2,
+  MapPin,
+  CheckCircle2,
+  AlertCircle,
+  TrendingUp,
   Sparkles,
 } from 'lucide-react';
-import { MOCK_PROFILE_VIEWS, MOCK_INTERVIEW_INVITES } from '@/lib/mockData';
+import { CandidateProfileData } from '@/types';
+import { CandidateRightSidebarStats } from '@/actions/candidateActions';
+
+interface CandidateLeftSidebarProps {
+  candidate?: CandidateProfileData | null;
+}
+
+interface CandidateRightSidebarProps {
+  stats?: CandidateRightSidebarStats | null;
+}
 
 const STICKY_SIDEBAR_CLASSES =
   'space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:self-start lg:pr-1';
 
-export function CandidateLeftSidebar() {
+function getInitials(name: string): string {
+  return name
+    .split(' ')
+    .filter(Boolean)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+}
+
+export function CandidateLeftSidebar({ candidate }: CandidateLeftSidebarProps) {
   const pathname = usePathname();
+
+  const displayName = candidate?.fullName || 'Candidate Profile';
+  const displayHeadline = candidate?.headline || 'Full-Stack Developer';
+  const displayLocation = candidate?.location || 'Kyoto, Japan';
+  const avatarUrl = candidate?.avatarUrl || '';
+  const availability = candidate?.availability || 'actively_looking';
+
+  const availabilityBadge = {
+    actively_looking: {
+      label: 'Actively Looking',
+      style: 'bg-emerald-50 text-emerald-700',
+    },
+    open_to_offers: {
+      label: 'Open to Offers',
+      style: 'bg-amber-50 text-amber-700',
+    },
+    not_available: {
+      label: 'Not Available',
+      style: 'bg-slate-100 text-slate-600',
+    },
+  }[availability];
 
   const links = [
     { href: '/candidate', label: 'Candidate Overview', icon: LayoutDashboard },
@@ -30,14 +73,32 @@ export function CandidateLeftSidebar() {
       {/* Candidate Status Card */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-indigo-600 font-bold text-white">
-            KT
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">Candidate Hub</h2>
-            <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-              Actively Looking
-            </span>
+          {avatarUrl ? (
+            <img
+              src={avatarUrl}
+              alt={displayName}
+              className="h-12 w-12 shrink-0 rounded-full border border-slate-200 object-cover"
+            />
+          ) : (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">
+              {getInitials(displayName) || 'CN'}
+            </div>
+          )}
+
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-sm font-bold text-slate-900">{displayName}</h2>
+            <p className="truncate text-xs text-slate-600">{displayHeadline}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${availabilityBadge.style}`}
+              >
+                {availabilityBadge.label}
+              </span>
+              <span className="inline-flex items-center gap-0.5 truncate text-[11px] text-slate-500">
+                <MapPin className="h-3 w-3 shrink-0 text-slate-400" />
+                {displayLocation}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -84,51 +145,127 @@ export function CandidateLeftSidebar() {
   );
 }
 
-export function CandidateRightSidebar() {
-  const recentEmployers = MOCK_INTERVIEW_INVITES.slice(0, 2);
-  const recentViewers = MOCK_PROFILE_VIEWS.slice(0, 2);
+export function CandidateRightSidebar({ stats }: CandidateRightSidebarProps) {
+  const score = stats?.completenessScore ?? 0;
+  const missingFields = stats?.missingFields ?? [];
+  const pendingInvites = stats?.pendingInvitesCount ?? 0;
+  const acceptedInvites = stats?.acceptedInvitesCount ?? 0;
+  const topSkills = stats?.topMarketSkills ?? [];
 
   return (
     <aside className={STICKY_SIDEBAR_CLASSES}>
-      {/* Active Employers / Recruiters */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">
-          <Building2 className="h-4 w-4 text-indigo-600" />
-          <span>Recruiters Engaging You</span>
+      {/* 1. Live Profile Completeness Meter */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-bold tracking-wide text-slate-500 uppercase">
+            Profile Strength
+          </h3>
+          <span
+            className={`text-sm font-extrabold ${
+              score >= 80
+                ? 'text-emerald-600'
+                : score >= 50
+                ? 'text-amber-600'
+                : 'text-rose-600'
+            }`}
+          >
+            {score}%
+          </span>
         </div>
 
-        <ul className="mt-3 space-y-3 text-xs">
-          {recentEmployers.map((inv) => (
-            <li
-              key={inv.id}
-              className="rounded-lg border border-slate-100 bg-slate-50 p-2.5"
+        <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${
+              score >= 80
+                ? 'bg-emerald-500'
+                : score >= 50
+                ? 'bg-amber-500'
+                : 'bg-indigo-600'
+            }`}
+            style={{ width: `${score}%` }}
+          />
+        </div>
+
+        {missingFields.length > 0 ? (
+          <div className="mt-3 space-y-1.5">
+            <p className="text-[11px] font-semibold text-slate-600">
+              Complete to boost recruiter ranking:
+            </p>
+            {missingFields.slice(0, 3).map((field) => (
+              <div
+                key={field}
+                className="flex items-center gap-1.5 text-xs text-slate-600"
+              >
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                <span>{field}</span>
+              </div>
+            ))}
+            <Link
+              href="/candidate/profile"
+              className="mt-2 inline-block text-xs font-semibold text-indigo-600 hover:underline"
             >
-              <p className="font-bold text-slate-800">{inv.companyName}</p>
-              <p className="text-slate-500">
-                {inv.recruiterName} • <span className="text-indigo-600">{inv.jobRole}</span>
-              </p>
-            </li>
-          ))}
-        </ul>
+              Complete profile →
+            </Link>
+          </div>
+        ) : (
+          <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            All key sections published!
+          </p>
+        )}
       </div>
 
-      {/* Recent Recruiter Profile Views */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">
-          <Sparkles className="h-4 w-4 text-indigo-600" />
-          <span>Recent Recruiter Views</span>
+      {/* 2. Live Invitation Pipeline */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-slate-500 uppercase">
+          <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+          <span>Invitation Pipeline</span>
         </div>
 
-        <ul className="mt-3 divide-y divide-slate-100 text-xs">
-          {recentViewers.map((view) => (
-            <li key={view.id} className="py-2 first:pt-0 last:pb-0">
-              <p className="font-semibold text-slate-800">{view.companyName}</p>
-              <p className="text-slate-500">
-                {view.recruiterName} • {view.viewedAt}
-              </p>
-            </li>
-          ))}
-        </ul>
+        <div className="mt-3 grid grid-cols-2 gap-2.5">
+          <Link
+            href="/candidate/invitations"
+            className="rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-center transition hover:bg-amber-50"
+          >
+            <p className="text-lg font-extrabold text-amber-700">
+              {pendingInvites}
+            </p>
+            <p className="text-[11px] font-medium text-amber-800">Pending</p>
+          </Link>
+
+          <Link
+            href="/candidate/invitations"
+            className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3 text-center transition hover:bg-emerald-50"
+          >
+            <p className="text-lg font-extrabold text-emerald-700">
+              {acceptedInvites}
+            </p>
+            <p className="text-[11px] font-medium text-emerald-800">Accepted</p>
+          </Link>
+        </div>
+      </div>
+
+      {/* 3. Live In-Demand Skills in Talent Hub */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-slate-500 uppercase">
+          <TrendingUp className="h-3.5 w-3.5 text-indigo-600" />
+          <span>Top Skills on Platform</span>
+        </div>
+
+        {topSkills.length > 0 ? (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {topSkills.map((skill) => (
+              <span
+                key={skill}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700"
+              >
+                {skill}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-slate-500">No skills indexed yet.</p>
+        )}
       </div>
     </aside>
   );
