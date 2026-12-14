@@ -3,14 +3,7 @@ import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
-import {
-  getActiveCandidateProfile,
-  getCandidateRightSidebarStats,
-} from '@/actions/candidateActions';
-import {
-  CandidateLeftSidebar,
-  CandidateRightSidebar,
-} from '@/components/shared/CandidateSidebars';
+import { getActiveCandidateProfile } from '@/actions/candidateActions';
 import CandidateProfileForm from '@/components/form/CandidateProfileForm';
 
 async function LiveCandidateProfileEditor() {
@@ -21,16 +14,8 @@ async function LiveCandidateProfileEditor() {
     redirect('/login');
   }
 
-  const rightStats = await getCandidateRightSidebarStats(candidate);
-
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-3">
-          <CandidateLeftSidebar candidate={candidate} />
-        </div>
-
-        <section className="space-y-4 lg:col-span-6 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:self-start lg:pr-2">
+        <section className="space-y-4 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:self-start lg:pr-2">
           <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <div>
               <h1 className="text-base font-bold text-slate-900">Edit Candidate Profile</h1>
@@ -49,12 +34,6 @@ async function LiveCandidateProfileEditor() {
 
           <CandidateProfileForm initialData={candidate} />
         </section>
-
-        <div className="lg:col-span-3">
-          <CandidateRightSidebar stats={rightStats} />
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -62,13 +41,7 @@ export default function CandidateProfilePage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="h-72 animate-pulse rounded-2xl bg-slate-100 lg:col-span-3" />
-            <div className="h-96 animate-pulse rounded-2xl bg-slate-100 lg:col-span-6" />
-            <div className="h-72 animate-pulse rounded-2xl bg-slate-100 lg:col-span-3" />
-          </div>
-        </div>
+        <div className="h-96 animate-pulse rounded-2xl bg-slate-100" />
       }
     >
       <LiveCandidateProfileEditor />

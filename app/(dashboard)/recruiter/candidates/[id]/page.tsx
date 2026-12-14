@@ -1,7 +1,8 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
-import { io } from 'next/cache';
 import { notFound } from 'next/navigation';
+import { connection } from 'next/server';
+import { headers } from 'next/headers';
 import {
   ArrowLeft,
   MapPin,
@@ -11,12 +12,11 @@ import {
   MessageSquare,
   Mail,
 } from 'lucide-react';
+import { auth } from '@/lib/auth';
 import { getCandidateById } from '@/actions/recruiterActions';
 import CandidateActionPanels from '@/components/recruiter/CandidateActionPanels';
-import {
-  RecruiterLeftSidebar,
-  RecruiterRightSidebar,
-} from '@/components/shared/RecruiterSidebars';
+import RecruiterCommunicationList from '@/components/recruiter/RecruiterCommunicationList';
+import type { RecruiterFeedbackThread, RecruiterInterviewThread } from '@/types';
 
 interface CandidateDetailPageProps {
   params: Promise<{ id: string }>;
@@ -38,10 +38,7 @@ export default function RecruiterCandidateDetailPage({
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-          <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 shadow-xs">
-            Loading candidate profile...
-          </div>
+        <div className="h-96 animate-pulse rounded-xl bg-slate-100">
         </div>
       }
     >
@@ -51,26 +48,38 @@ export default function RecruiterCandidateDetailPage({
 }
 
 async function CandidateDetailContent({ params }: CandidateDetailPageProps) {
-  await io();
+  await connection();
   const { id } = await params;
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
   const result = await getCandidateById(id, true);
 
   if (!result) {
     notFound();
   }
 
-  const { candidate, feedback, totalCandidates } = result;
+  const { candidate, feedback, invitations } = result;
+  const candidateSummary = {
+    id: candidate.id,
+    fullName: candidate.fullName,
+    avatarUrl: candidate.avatarUrl || '',
+    headline: candidate.headline,
+  };
+  const feedbackThreads: RecruiterFeedbackThread[] = feedback.map((item) => ({
+    ...item,
+    candidate: candidateSummary,
+  }));
+  const invitationThreads: RecruiterInterviewThread[] = invitations.map((item) => ({
+    ...item,
+    candidate: candidateSummary,
+  }));
+  const recruiterCompanyName = (
+    session?.user as { companyName?: string } | undefined
+  )?.companyName;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        {/* Left Sticky Sidebar */}
-        <div className="lg:col-span-3">
-          <RecruiterLeftSidebar />
-        </div>
-
-        {/* Center Candidate Profile & Recruiter Actions */}
-        <main className="space-y-4 lg:col-span-6 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:self-start lg:pr-2">
+    <div className="space-y-4 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:self-start lg:pr-2">
           <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <Link
               href="/"
@@ -107,7 +116,7 @@ async function CandidateDetailContent({ params }: CandidateDetailPageProps) {
                 />
               ) : (
                 <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-indigo-100 text-xl font-bold text-indigo-700">
-                  {getInitials(candidate.fullName)}
+                  {getInitials(candidate.fullName) || 'CN'}
                 </div>
               )}
 
@@ -206,6 +215,8 @@ async function CandidateDetailContent({ params }: CandidateDetailPageProps) {
           <CandidateActionPanels
             candidateId={candidate.id}
             candidateName={candidate.fullName}
+            recruiterName={session?.user?.name || 'Recruiter'}
+            companyName={recruiterCompanyName || 'Hiring Partner'}
           />
 
           {/* Existing Recruiter Feedback Notes */}
@@ -213,33 +224,18 @@ async function CandidateDetailContent({ params }: CandidateDetailPageProps) {
             <h2 className="text-sm font-bold text-slate-900">
               Recruiter Feedback Notes ({feedback.length})
             </h2>
-            {feedback.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500">No feedback notes posted yet.</p>
-            ) : (
-              <div className="mt-3 space-y-2.5">
-                {feedback.map((item) => (
-                  <div
-                    key={item.id}
-                    className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-800">{item.recruiterName}</span>
-                      <span className="text-[11px] text-slate-400">{item.createdAt}</span>
-                    </div>
-                    <p className="text-[11px] font-medium text-indigo-600">{item.companyName}</p>
-                    <p className="mt-1 leading-relaxed text-slate-600">{item.comment}</p>
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="mt-3">
+              <RecruiterCommunicationList mode="feedback" threads={feedbackThreads} />
+            </div>
           </div>
-        </main>
-
-        {/* Right Sticky Sidebar */}
-        <div className="lg:col-span-3">
-          <RecruiterRightSidebar totalCandidates={totalCandidates} />
-        </div>
-      </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+            <h2 className="text-sm font-bold text-slate-900">
+              Interview Invitations ({invitations.length})
+            </h2>
+            <div className="mt-3">
+              <RecruiterCommunicationList mode="invitations" threads={invitationThreads} />
+            </div>
+          </div>
     </div>
   );
 }

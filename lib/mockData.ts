@@ -150,6 +150,7 @@ export const MOCK_FEEDBACK_NOTES: FeedbackNoteItem[] = [
     comment:
       'Strong Next.js and TypeScript portfolio. Adding a live deployment link or architecture diagram for your MongoDB projects would make your profile stand out even more.',
     createdAt: '2 hours ago',
+    replies: [],
   },
   {
     id: 'fb-2',
@@ -158,6 +159,7 @@ export const MOCK_FEEDBACK_NOTES: FeedbackNoteItem[] = [
     comment:
       'Great full-stack foundation. We are actively looking for engineers comfortable with App Router server actions.',
     createdAt: '1 day ago',
+    replies: [],
   },
 ];
 
@@ -171,6 +173,7 @@ export const MOCK_INTERVIEW_INVITES: InterviewInviteItem[] = [
       'Hi! We reviewed your profile on sale-me and would love to invite you for a 30-minute technical chat with our engineering team next week.',
     status: 'pending',
     sentAt: '1 hour ago',
+    replies: [],
   },
   {
     id: 'inv-2',
@@ -181,5 +184,6 @@ export const MOCK_INTERVIEW_INVITES: InterviewInviteItem[] = [
       'Your UI architecture skills match an upcoming product launch. Are you available for an introductory call?',
     status: 'accepted',
     sentAt: '2 days ago',
+    replies: [],
   },
 ];

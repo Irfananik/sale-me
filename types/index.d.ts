@@ -10,18 +10,33 @@ export interface EducationItem {
   graduationYear: number;
 }
 
+export type CommunicationSenderRole = 'candidate' | 'recruiter' | 'admin';
+
+export interface CommunicationReply {
+  id: string;
+  senderRole: CommunicationSenderRole;
+  senderName: string;
+  message: string;
+  createdAt: string;
+}
+
 export interface FeedbackNoteItem {
   id: string;
   candidateId?: string;
+  recruiterId?: string;
+  hiddenForCandidate?: boolean;
   recruiterName: string;
   companyName: string;
   comment: string;
   createdAt: string;
+  replies: CommunicationReply[];
 }
 
 export interface InterviewInviteItem {
   id: string;
   candidateId?: string;
+  recruiterId?: string;
+  hiddenForCandidate?: boolean;
   companyName: string;
   recruiterName: string;
   jobRole: string;
@@ -29,6 +44,7 @@ export interface InterviewInviteItem {
   status: 'pending' | 'accepted' | 'declined';
   createdAt?: string;
   sentAt?: string;
+  replies: CommunicationReply[];
 }
 
 export interface WorkHistoryItem {
@@ -62,10 +78,33 @@ export interface CandidateProfileData {
 
 export interface RecruiterProfileData {
   id: string;
+  userId: string;
+  fullName: string;
+  avatarUrl: string;
   companyName: string;
-  industry: string;
-  companySize: string;
+  companyWebsite: string;
+  jobTitle: string;
   location: string;
+  bio: string;
   hiringFocus: string[];
-  about: string;
+}
+
+export interface RecruiterCommunicationCandidate {
+  id: string;
+  fullName: string;
+  avatarUrl: string;
+  headline: string;
+}
+
+export interface RecruiterFeedbackThread extends FeedbackNoteItem {
+  candidate: RecruiterCommunicationCandidate;
+}
+
+export interface RecruiterInterviewThread extends InterviewInviteItem {
+  candidate: RecruiterCommunicationCandidate;
+}
+
+export interface RecruiterCommunications {
+  feedback: RecruiterFeedbackThread[];
+  invitations: RecruiterInterviewThread[];
 }

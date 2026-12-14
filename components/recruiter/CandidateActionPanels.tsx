@@ -1,30 +1,38 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { MessageSquarePlus, Send, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { submitRecruiterFeedback, sendInterviewInvite } from '@/actions/recruiterActions';
+import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
 
 interface CandidateActionPanelsProps {
   candidateId: string;
   candidateName: string;
+  recruiterName: string;
+  companyName: string;
 }
 
 export default function CandidateActionPanels({
   candidateId,
   candidateName,
+  recruiterName: initialRecruiterName,
+  companyName: initialCompanyName,
 }: CandidateActionPanelsProps) {
+  const router = useRouter();
   // Feedback state
-  const [recruiterName, setRecruiterName] = useState('Haruka Sato');
-  const [companyName, setCompanyName] = useState('Kyoto Cloud Labs');
+  const [recruiterName, setRecruiterName] = useState(initialRecruiterName);
+  const [companyName, setCompanyName] = useState(initialCompanyName);
   const [comment, setComment] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Interview invite state
-  const [inviteRecruiter, setInviteRecruiter] = useState('Haruka Sato');
-  const [inviteCompany, setInviteCompany] = useState('Kyoto Cloud Labs');
+  const [inviteRecruiter, setInviteRecruiter] = useState(initialRecruiterName);
+  const [inviteCompany, setInviteCompany] = useState(initialCompanyName);
   const [jobRole, setJobRole] = useState('');
   const [inviteMessage, setInviteMessage] = useState('');
   const [inviteMsg, setInviteMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [showInviteConfirmation, setShowInviteConfirmation] = useState(false);
 
   const [isFeedbackPending, startFeedbackTransition] = useTransition();
   const [isInvitePending, startInviteTransition] = useTransition();
@@ -44,6 +52,7 @@ export default function CandidateActionPanels({
       if (res.success) {
         setComment('');
         setFeedbackMsg({ type: 'ok', text: 'Feedback note saved to MongoDB.' });
+        router.refresh();
       } else {
         setFeedbackMsg({ type: 'err', text: res.error || 'Could not post feedback.' });
       }
@@ -53,25 +62,39 @@ export default function CandidateActionPanels({
   const handleInviteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setInviteMsg(null);
+    if (!jobRole.trim() || !inviteMessage.trim()) return;
+    setShowInviteConfirmation(true);
+  };
 
+  const handleConfirmInvite = () => {
     startInviteTransition(async () => {
-      const res = await sendInterviewInvite({
-        candidateId,
-        recruiterName: inviteRecruiter,
-        companyName: inviteCompany,
-        jobRole,
-        message: inviteMessage,
-      });
-
-      if (res.success) {
-        setJobRole('');
-        setInviteMessage('');
-        setInviteMsg({
-          type: 'ok',
-          text: `Interview invitation sent to ${candidateName}.`,
+      try {
+        const res = await sendInterviewInvite({
+          candidateId,
+          recruiterName: inviteRecruiter,
+          companyName: inviteCompany,
+          jobRole,
+          message: inviteMessage,
         });
-      } else {
-        setInviteMsg({ type: 'err', text: res.error || 'Could not send invitation.' });
+
+        setShowInviteConfirmation(false);
+        if (res.success) {
+          setJobRole('');
+          setInviteMessage('');
+          setInviteMsg({
+            type: 'ok',
+            text: `Interview invitation sent to ${candidateName}.`,
+          });
+          router.refresh();
+        } else {
+          setInviteMsg({ type: 'err', text: res.error || 'Could not send invitation.' });
+        }
+      } catch (error) {
+        setShowInviteConfirmation(false);
+        setInviteMsg({
+          type: 'err',
+          text: error instanceof Error ? error.message : 'Could not send invitation.',
+        });
       }
     });
   };
@@ -166,7 +189,7 @@ export default function CandidateActionPanels({
             ) : (
               <Send className="h-3.5 w-3.5" />
             )}
-            {isInvitePending ? 'Sending...' : 'Send Invitation'}
+            {isInvitePending ? 'Sending...' : 'Review Invitation'}
           </button>
         </div>
       </form>
@@ -251,6 +274,18 @@ export default function CandidateActionPanels({
           </button>
         </div>
       </form>
+      <ConfirmActionModal
+        isOpen={showInviteConfirmation}
+        title="Send interview invitation?"
+        description={`Send the ${jobRole.trim()} invitation to ${candidateName} on behalf of ${
+          inviteCompany.trim() || 'Hiring Partner'
+        }?`}
+        confirmLabel="Send Invitation"
+        variant="primary"
+        isLoading={isInvitePending}
+        onConfirm={handleConfirmInvite}
+        onCancel={() => setShowInviteConfirmation(false)}
+      />
     </div>
   );
 }

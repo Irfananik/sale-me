@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import {
   Search,
@@ -11,8 +12,12 @@ import {
   UserCheck,
   GraduationCap,
   Flame,
+  CalendarDays,
 } from 'lucide-react';
 import { RecruiterRightSidebarStats } from '@/actions/recruiterActions';
+import { authClient } from '@/lib/auth-client';
+import type { RecruiterProfileData } from '@/types';
+import type { RecruiterLeftSidebarCounts } from '@/actions/recruiterActions';
 
 const STICKY_SIDEBAR_CLASSES =
   'space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:self-start lg:pr-1';
@@ -23,75 +28,176 @@ interface RecruiterRightSidebarProps {
   onSelectSkill?: (skill: string) => void;
 }
 
-export function RecruiterLeftSidebar() {
+export function RecruiterLeftSidebar({
+  recruiterProfile,
+  counts,
+}: {
+  recruiterProfile?: RecruiterProfileData | null;
+  counts?: RecruiterLeftSidebarCounts;
+}) {
   const pathname = usePathname();
+  const { data: session, isPending } = authClient.useSession();
+  const user = session?.user as
+    | {
+        name: string;
+        image?: string | null;
+        role?: string;
+        companyName?: string;
+      }
+    | undefined;
+
+  if (isPending) {
+    return (
+      <aside className={STICKY_SIDEBAR_CLASSES}>
+        <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
+      </aside>
+    );
+  }
+
+  const isRecruiter = user?.role === 'recruiter' || user?.role === 'admin';
+  const displayName =
+    recruiterProfile?.fullName || user?.name?.trim() || 'Recruiter';
+  const displayCompanyName =
+    recruiterProfile?.companyName || user?.companyName?.trim() || 'Hiring Partner';
+  const jobTitle = recruiterProfile?.jobTitle || 'Technical Recruiter';
+  const location = recruiterProfile?.location || 'Kyoto, Japan';
+  const avatarUrl = recruiterProfile?.avatarUrl || user?.image || '';
+  const badges = counts || {
+    pipelineCount: 0,
+    feedbackRepliesCount: 0,
+    interviewRepliesCount: 0,
+  };
+  const initials = displayName
+    .split(' ')
+    .filter(Boolean)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+  if (!isRecruiter) {
+    return (
+      <aside className={STICKY_SIDEBAR_CLASSES}>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-indigo-100 font-bold text-indigo-700">
+              <Building2 className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Talent Hub</h2>
+              <p className="text-xs text-slate-500">Discover and connect with talent</p>
+            </div>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-slate-600">
+            Sign in as a recruiter to contact candidates, or manage your candidate profile.
+          </p>
+          <nav className="mt-4 space-y-2">
+            <Link
+              href="/login"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              Recruiter Sign In
+            </Link>
+            <Link
+              href="/candidate/profile"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              <UserCheck className="h-3.5 w-3.5" />
+              Edit Candidate Profile
+            </Link>
+          </nav>
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside className={STICKY_SIDEBAR_CLASSES}>
-      {/* Recruiter Context Card */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-indigo-600 font-bold text-white">
-            RC
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">Recruiter Workspace</h2>
-            <p className="text-xs text-slate-500">Kyoto Cloud Labs • Hiring</p>
+          {avatarUrl ? (
+            <Image
+              src={avatarUrl}
+              alt={displayName}
+              width={44}
+              height={44}
+              unoptimized
+              className="h-11 w-11 shrink-0 rounded-full border border-slate-200 object-cover"
+            />
+          ) : (
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-600 font-bold text-white">
+              {initials || 'RC'}
+            </div>
+          )}
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-bold text-slate-900">{displayName}</h2>
+            <p className="truncate text-xs text-slate-600">{jobTitle}</p>
+            <span className="mt-1 inline-flex max-w-full truncate rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+              {displayCompanyName}
+            </span>
           </div>
         </div>
-
+        <p className="mt-2 text-[11px] text-slate-500">{location}</p>
         <p className="mt-3 text-xs leading-relaxed text-slate-600">
-          Browse candidate profiles directly, add screening feedback notes, and send interview invitations.
+          Browse candidate profiles, manage your pipeline, and connect with talent.
         </p>
-
-        <Link
-          href="/register"
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
-        >
-          <Building2 className="h-3.5 w-3.5" />
-          Recruiter Account Setup
-        </Link>
       </div>
 
-      {/* Recruiter Shortcuts */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <h3 className="text-xs font-semibold tracking-wider text-slate-400 uppercase">
-          Recruiter Shortcuts
+          My Shortcuts
         </h3>
         <nav className="mt-3 flex flex-col space-y-1.5 text-sm">
-          <Link
-            href="/"
-            className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-              pathname === '/'
-                ? 'bg-indigo-50 text-indigo-700'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <Search className="h-4 w-4 text-indigo-600" />
-            Talent Discovery Feed
-          </Link>
-          <Link
-            href="/recruiter/candidates/cand-1"
-            className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-              pathname?.startsWith('/recruiter/candidates')
-                ? 'bg-indigo-50 text-indigo-700'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <MessageSquarePlus className="h-4 w-4 text-indigo-600" />
-            Candidate Review &amp; Notes
-          </Link>
-          <Link
-            href="/admin"
-            className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-              pathname?.startsWith('/admin')
-                ? 'bg-indigo-50 text-indigo-700'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <Send className="h-4 w-4 text-indigo-600" />
-            Governance &amp; Moderation
-          </Link>
+          {[
+            { href: '/', label: 'Talent Feed', icon: Search, badgeCount: 0 },
+            {
+              href: '/recruiter/pipeline',
+              label: 'Active Pipeline',
+              icon: Users,
+              badgeCount: badges.pipelineCount,
+            },
+            { href: '/recruiter', label: 'Recruiter Overview', icon: Building2, badgeCount: 0 },
+            { href: '/recruiter/profile', label: 'Edit Profile', icon: UserCheck, badgeCount: 0 },
+            {
+              href: '/recruiter/feedback',
+              label: 'Candidate Feedback Replies',
+              icon: MessageSquarePlus,
+              badgeCount: badges.feedbackRepliesCount,
+            },
+            {
+              href: '/recruiter/invitations',
+              label: 'Candidate Interview Replies',
+              icon: CalendarDays,
+              badgeCount: badges.interviewRepliesCount,
+            },
+          ].map(({ href, label, icon: Icon, badgeCount }) => {
+            const isActive =
+              href === '/'
+                ? pathname === '/'
+                : href === '/recruiter'
+                  ? pathname === href
+                  : pathname?.startsWith(href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
+                  isActive
+                    ? 'bg-indigo-50 text-indigo-700'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Icon className="h-4 w-4 text-indigo-600" />
+                <span className="min-w-0 flex-1">{label}</span>
+                {badgeCount > 0 && (
+                  <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                    {badgeCount}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
         </nav>
       </div>
     </aside>

@@ -13,14 +13,7 @@ import {
   CheckCircle2,
   Clock,
 } from 'lucide-react';
-import {
-  getCandidateDashboardData,
-  getCandidateRightSidebarStats,
-} from '@/actions/candidateActions';
-import {
-  CandidateLeftSidebar,
-  CandidateRightSidebar,
-} from '@/components/shared/CandidateSidebars';
+import { getCandidateDashboardData } from '@/actions/candidateActions';
 
 const AVAILABILITY_LABELS: Record<string, { label: string; badge: string }> = {
   actively_looking: {
@@ -56,21 +49,12 @@ async function LiveCandidateOverview() {
   }
 
   const { candidate, feedback, invitations } = data;
-  const rightStats = await getCandidateRightSidebarStats(candidate);
   const availability =
     AVAILABILITY_LABELS[candidate.availability] ||
     AVAILABILITY_LABELS.actively_looking;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        {/* Left Sidebar (3 columns) */}
-        <div className="lg:col-span-3">
-          <CandidateLeftSidebar candidate={candidate} />
-        </div>
-
-        {/* Center Overview Content (6 columns) */}
-        <main className="space-y-6 lg:col-span-6">
+    <div className="space-y-6">
           {/* Profile Summary Hero Card */}
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
@@ -371,13 +355,6 @@ async function LiveCandidateOverview() {
               )}
             </div>
           </section>
-        </main>
-
-        {/* Right Sidebar (3 columns) */}
-        <div className="lg:col-span-3">
-          <CandidateRightSidebar stats={rightStats} />
-        </div>
-      </div>
     </div>
   );
 }
@@ -386,16 +363,10 @@ export default function CandidateDashboardPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="h-72 animate-pulse rounded-2xl bg-slate-100 lg:col-span-3" />
-            <div className="space-y-4 lg:col-span-6">
-              <div className="h-44 animate-pulse rounded-2xl bg-slate-100" />
-              <div className="h-28 animate-pulse rounded-2xl bg-slate-100" />
-              <div className="h-56 animate-pulse rounded-2xl bg-slate-100" />
-            </div>
-            <div className="h-72 animate-pulse rounded-2xl bg-slate-100 lg:col-span-3" />
-          </div>
+        <div className="space-y-4">
+          <div className="h-44 animate-pulse rounded-2xl bg-slate-100" />
+          <div className="h-28 animate-pulse rounded-2xl bg-slate-100" />
+          <div className="h-56 animate-pulse rounded-2xl bg-slate-100" />
         </div>
       }
     >

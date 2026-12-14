@@ -18,6 +18,8 @@ import { CandidateRightSidebarStats } from '@/actions/candidateActions';
 
 interface CandidateLeftSidebarProps {
   candidate?: CandidateProfileData | null;
+  feedbackBadgeCount?: number;
+  invitationsBadgeCount?: number;
 }
 
 interface CandidateRightSidebarProps {
@@ -37,7 +39,11 @@ function getInitials(name: string): string {
     .toUpperCase();
 }
 
-export function CandidateLeftSidebar({ candidate }: CandidateLeftSidebarProps) {
+export function CandidateLeftSidebar({
+  candidate,
+  feedbackBadgeCount = 0,
+  invitationsBadgeCount = 0,
+}: CandidateLeftSidebarProps) {
   const pathname = usePathname();
 
   const displayName = candidate?.fullName || 'Candidate Profile';
@@ -62,10 +68,20 @@ export function CandidateLeftSidebar({ candidate }: CandidateLeftSidebarProps) {
   }[availability];
 
   const links = [
-    { href: '/candidate', label: 'Candidate Overview', icon: LayoutDashboard },
-    { href: '/candidate/profile', label: 'Edit Profile & Skills', icon: Edit3 },
-    { href: '/candidate/insights', label: 'Recruiter Feedback Notes', icon: MessageSquare },
-    { href: '/candidate/invitations', label: 'Interview Invitations', icon: CalendarCheck },
+    { href: '/candidate', label: 'Candidate Overview', icon: LayoutDashboard, badgeCount: 0 },
+    { href: '/candidate/profile', label: 'Edit Profile & Skills', icon: Edit3, badgeCount: 0 },
+    {
+      href: '/candidate/insights',
+      label: 'Profile Insights',
+      icon: MessageSquare,
+      badgeCount: feedbackBadgeCount,
+    },
+    {
+      href: '/candidate/invitations',
+      label: 'Invitations',
+      icon: CalendarCheck,
+      badgeCount: invitationsBadgeCount,
+    },
   ];
 
   return (
@@ -135,7 +151,12 @@ export function CandidateLeftSidebar({ candidate }: CandidateLeftSidebarProps) {
                 }`}
               >
                 <Icon className="h-4 w-4 text-indigo-600" />
-                {item.label}
+                <span className="min-w-0 flex-1">{item.label}</span>
+                {item.badgeCount > 0 && (
+                  <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                    {item.badgeCount}
+                  </span>
+                )}
               </Link>
             );
           })}

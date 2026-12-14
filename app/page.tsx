@@ -2,21 +2,24 @@ import { Suspense } from 'react';
 import { connection } from 'next/server';
 import {
   getFilteredCandidates,
+  getActiveRecruiterProfile,
   getRecruiterRightSidebarStats,
 } from '@/actions/recruiterActions';
 import TalentFeedClient from '@/components/recruiter/TalentFeedClient';
 
 async function LiveTalentFeed() {
   await connection();
-  const [candidates, sidebarStats] = await Promise.all([
+  const [candidates, sidebarStats, recruiterProfile] = await Promise.all([
     getFilteredCandidates(),
     getRecruiterRightSidebarStats(),
+    getActiveRecruiterProfile(),
   ]);
 
   return (
     <TalentFeedClient
       initialCandidates={candidates}
       sidebarStats={sidebarStats}
+      recruiterProfile={recruiterProfile}
     />
   );
 }

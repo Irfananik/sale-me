@@ -1,6 +1,7 @@
 'use server';
 
 import { headers } from 'next/headers';
+import type { Types } from 'mongoose';
 import { revalidatePath } from 'next/cache';
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
@@ -13,6 +14,8 @@ import {
   WorkHistoryItem,
   FeedbackNoteItem,
   InterviewInviteItem,
+  CommunicationReply,
+  CommunicationSenderRole,
 } from '@/types';
 
 interface RawCandidateDoc {
@@ -52,21 +55,54 @@ interface RawCandidateDoc {
 interface RawFeedbackDoc {
   _id: { toString(): string };
   candidateId: { toString(): string };
+  recruiterId?: string;
+  hiddenForCandidate?: boolean;
   recruiterName?: string;
   companyName?: string;
   comment?: string;
   createdAt?: Date | string;
+  replies?: RawReplyDoc[];
 }
 
 interface RawInviteDoc {
   _id: { toString(): string };
   candidateId: { toString(): string };
+  recruiterId?: string;
+  hiddenForCandidate?: boolean;
   recruiterName?: string;
   companyName?: string;
   jobRole?: string;
   message?: string;
   status?: 'pending' | 'accepted' | 'declined';
   createdAt?: Date | string;
+  replies?: RawReplyDoc[];
+}
+
+interface RawReplyDoc {
+  _id: { toString(): string };
+  senderRole: CommunicationSenderRole;
+  senderName: string;
+  message: string;
+  createdAt: Date | string;
+}
+
+function serializeReplies(replies: RawReplyDoc[] | undefined): CommunicationReply[] {
+  return (replies || [])
+    .map((reply) => ({
+      id: reply._id.toString(),
+      senderRole: reply.senderRole,
+      senderName: reply.senderName,
+      message: reply.message,
+      createdAt: new Date(reply.createdAt).toISOString(),
+    }))
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+}
+
+function revalidateCandidateCommunicationPaths(): void {
+  revalidatePath('/', 'layout');
+  revalidatePath('/candidate');
+  revalidatePath('/candidate/insights');
+  revalidatePath('/candidate/invitations');
 }
 
 export interface CandidateDashboardData {
@@ -82,6 +118,11 @@ export interface CandidateRightSidebarStats {
   acceptedInvitesCount: number;
   totalFeedbackCount: number;
   topMarketSkills: string[];
+}
+
+export interface CandidateLeftSidebarCounts {
+  feedbackBadgeCount: number;
+  invitationsBadgeCount: number;
 }
 
 function serializeCandidate(doc: RawCandidateDoc): CandidateProfileData {
@@ -294,7 +335,10 @@ export async function getCandidateDashboardData(): Promise<CandidateDashboardDat
     FeedbackNote.find({ candidateId: candidate.id, isFlagged: false })
       .sort({ createdAt: -1 })
       .lean<RawFeedbackDoc[]>(),
-    InterviewInvite.find({ candidateId: candidate.id })
+    InterviewInvite.find({
+      candidateId: candidate.id,
+      hiddenForCandidate: { $ne: true },
+    })
       .sort({ createdAt: -1 })
       .lean<RawInviteDoc[]>(),
   ]);
@@ -302,25 +346,27 @@ export async function getCandidateDashboardData(): Promise<CandidateDashboardDat
   const feedback: FeedbackNoteItem[] = rawFeedback.map((note) => ({
     id: note._id.toString(),
     candidateId: note.candidateId.toString(),
+    recruiterId: note.recruiterId,
+    hiddenForCandidate: note.hiddenForCandidate,
     recruiterName: note.recruiterName || 'Recruiter',
     companyName: note.companyName || 'Hiring Partner',
     comment: note.comment || '',
-    createdAt: note.createdAt
-      ? new Date(note.createdAt).toISOString().split('T')[0]
-      : '',
+    createdAt: note.createdAt ? new Date(note.createdAt).toISOString() : '',
+    replies: serializeReplies(note.replies),
   }));
 
   const invitations: InterviewInviteItem[] = rawInvites.map((invite) => ({
     id: invite._id.toString(),
     candidateId: invite.candidateId.toString(),
+    recruiterId: invite.recruiterId,
+    hiddenForCandidate: invite.hiddenForCandidate,
     recruiterName: invite.recruiterName || 'Recruiter',
     companyName: invite.companyName || 'Hiring Partner',
     jobRole: invite.jobRole || 'Software Engineer',
     message: invite.message || '',
     status: invite.status || 'pending',
-    createdAt: invite.createdAt
-      ? new Date(invite.createdAt).toISOString().split('T')[0]
-      : '',
+    createdAt: invite.createdAt ? new Date(invite.createdAt).toISOString() : '',
+    replies: serializeReplies(invite.replies),
   }));
 
   return {
@@ -345,9 +391,32 @@ export async function respondToInterviewInvite(
       return { success: false, error: 'You must be signed in to respond.' };
     }
 
+    const role = (session.user as { role?: string }).role;
+    const invite = await InterviewInvite.findById(inviteId).select('candidateId');
+    if (!invite) {
+      return { success: false, error: 'Invitation not found.' };
+    }
+
+    if (role === 'candidate') {
+      const ownsCandidateProfile = await CandidateProfile.exists({
+        _id: invite.candidateId,
+        userId: session.user.id,
+      });
+      if (!ownsCandidateProfile) {
+        return { success: false, error: 'You are not authorized to respond to this invitation.' };
+      }
+    } else if (role !== 'admin') {
+      return { success: false, error: 'Only candidates can respond to invitations.' };
+    }
+
     const updated = await InterviewInvite.findByIdAndUpdate(
       inviteId,
-      { $set: { status } },
+      {
+        $set: {
+          status,
+          ...(role === 'candidate' ? { isReadByRecruiter: false } : {}),
+        },
+      },
       { new: true }
     );
 
@@ -358,6 +427,9 @@ export async function respondToInterviewInvite(
     revalidatePath('/', 'layout');
     revalidatePath('/candidate');
     revalidatePath('/candidate/invitations');
+    revalidatePath('/recruiter');
+    revalidatePath('/recruiter/pipeline');
+    revalidatePath('/recruiter/invitations');
     revalidatePath(`/recruiter/candidates/${updated.candidateId.toString()}`);
 
     return { success: true };
@@ -396,10 +468,12 @@ export async function getCandidateRightSidebarStats(
       InterviewInvite.countDocuments({
         candidateId: candidate.id,
         status: 'pending',
+        hiddenForCandidate: { $ne: true },
       }),
       InterviewInvite.countDocuments({
         candidateId: candidate.id,
         status: 'accepted',
+        hiddenForCandidate: { $ne: true },
       }),
       FeedbackNote.countDocuments({
         candidateId: candidate.id,
@@ -421,4 +495,94 @@ export async function getCandidateRightSidebarStats(
     totalFeedbackCount,
     topMarketSkills: skillAgg.map((item) => item._id),
   };
+}
+
+export async function getCandidateLeftSidebarCounts(
+  candidate: CandidateProfileData
+): Promise<CandidateLeftSidebarCounts> {
+  await connectDB();
+  const [feedbackBadgeCount, invitationsBadgeCount] = await Promise.all([
+    FeedbackNote.countDocuments({
+      candidateId: candidate.id,
+      isFlagged: false,
+      isReadByCandidate: { $ne: true },
+    }),
+    InterviewInvite.countDocuments({
+      candidateId: candidate.id,
+      hiddenForCandidate: { $ne: true },
+      isReadByCandidate: { $ne: true },
+    }),
+  ]);
+  return { feedbackBadgeCount, invitationsBadgeCount };
+}
+
+export async function markCandidateFeedbackRead(): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  try {
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+    const role = (session?.user as { role?: string } | undefined)?.role;
+    if (!session?.user?.id || role !== 'candidate') {
+      return { success: false, error: 'Only signed-in candidates can mark feedback as read.' };
+    }
+
+    await connectDB();
+    const candidate = await CandidateProfile.findOne({ userId: session.user.id })
+      .select('_id')
+      .lean<{ _id: Types.ObjectId }>();
+    if (!candidate) {
+      return { success: false, error: 'Candidate profile not found.' };
+    }
+
+    await FeedbackNote.updateMany(
+      { candidateId: candidate._id, isFlagged: false, isReadByCandidate: { $ne: true } },
+      { $set: { isReadByCandidate: true } }
+    );
+    revalidateCandidateCommunicationPaths();
+    return { success: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to mark feedback as read.';
+    return { success: false, error: message };
+  }
+}
+
+export async function markCandidateInvitationsRead(): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  try {
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+    const role = (session?.user as { role?: string } | undefined)?.role;
+    if (!session?.user?.id || role !== 'candidate') {
+      return { success: false, error: 'Only signed-in candidates can mark invitations as read.' };
+    }
+
+    await connectDB();
+    const candidate = await CandidateProfile.findOne({ userId: session.user.id })
+      .select('_id')
+      .lean<{ _id: Types.ObjectId }>();
+    if (!candidate) {
+      return { success: false, error: 'Candidate profile not found.' };
+    }
+
+    await InterviewInvite.updateMany(
+      {
+        candidateId: candidate._id,
+        hiddenForCandidate: { $ne: true },
+        isReadByCandidate: { $ne: true },
+      },
+      { $set: { isReadByCandidate: true } }
+    );
+    revalidateCandidateCommunicationPaths();
+    return { success: true };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'Failed to mark invitations as read.';
+    return { success: false, error: message };
+  }
 }

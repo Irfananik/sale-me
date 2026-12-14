@@ -3,15 +3,9 @@ import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
-import {
-  getCandidateDashboardData,
-  getCandidateRightSidebarStats,
-} from '@/actions/candidateActions';
-import {
-  CandidateLeftSidebar,
-  CandidateRightSidebar,
-} from '@/components/shared/CandidateSidebars';
+import { getCandidateDashboardData } from '@/actions/candidateActions';
 import InvitationsListClient from '@/components/candidate/InvitationsListClient';
+import CommunicationReadTracker from '@/components/shared/CommunicationReadTracker';
 
 async function LiveCandidateInvitations() {
   await connection();
@@ -21,16 +15,9 @@ async function LiveCandidateInvitations() {
     redirect('/login');
   }
 
-  const rightStats = await getCandidateRightSidebarStats(data.candidate);
-
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-3">
-          <CandidateLeftSidebar candidate={data.candidate} />
-        </div>
-
-        <section className="space-y-5 lg:col-span-6">
+        <section className="space-y-5">
+          <CommunicationReadTracker mode="candidate-invitations" />
           <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <div>
               <h1 className="text-base font-bold text-slate-900">
@@ -51,12 +38,6 @@ async function LiveCandidateInvitations() {
 
           <InvitationsListClient initialInvitations={data.invitations} />
         </section>
-
-        <div className="lg:col-span-3">
-          <CandidateRightSidebar stats={rightStats} />
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -64,13 +45,7 @@ export default function CandidateInvitationsPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="h-72 animate-pulse rounded-2xl bg-slate-100 lg:col-span-3" />
-            <div className="h-80 animate-pulse rounded-2xl bg-slate-100 lg:col-span-6" />
-            <div className="h-72 animate-pulse rounded-2xl bg-slate-100 lg:col-span-3" />
-          </div>
-        </div>
+        <div className="h-80 animate-pulse rounded-2xl bg-slate-100" />
       }
     >
       <LiveCandidateInvitations />

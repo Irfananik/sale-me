@@ -9,14 +9,9 @@ import {
   Sparkles,
   PencilLine,
 } from 'lucide-react';
-import {
-  getCandidateDashboardData,
-  getCandidateRightSidebarStats,
-} from '@/actions/candidateActions';
-import {
-  CandidateLeftSidebar,
-  CandidateRightSidebar,
-} from '@/components/shared/CandidateSidebars';
+import { getCandidateDashboardData } from '@/actions/candidateActions';
+import FeedbackListClient from '@/components/candidate/FeedbackListClient';
+import CommunicationReadTracker from '@/components/shared/CommunicationReadTracker';
 
 async function LiveCandidateInsights() {
   await connection();
@@ -27,16 +22,10 @@ async function LiveCandidateInsights() {
   }
 
   const { candidate, feedback } = data;
-  const rightStats = await getCandidateRightSidebarStats(candidate);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-3">
-          <CandidateLeftSidebar candidate={candidate} />
-        </div>
-
-        <section className="space-y-5 lg:col-span-6">
+        <section className="space-y-5">
+          <CommunicationReadTracker mode="candidate-feedback" />
           <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <div>
               <h1 className="text-base font-bold text-slate-900">
@@ -127,43 +116,11 @@ async function LiveCandidateInsights() {
               <span>Recruiter Feedback Notes ({feedback.length})</span>
             </div>
 
-            {feedback.length > 0 ? (
-              <div className="mt-3 space-y-3">
-                {feedback.map((fb) => (
-                  <article
-                    key={fb.id}
-                    className="rounded-lg border border-slate-100 bg-slate-50 p-3.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-slate-800">
-                        {fb.recruiterName}{' '}
-                        <span className="font-normal text-indigo-600">
-                          ({fb.companyName})
-                        </span>
-                      </span>
-                      {fb.createdAt && (
-                        <span className="text-slate-400">{fb.createdAt}</span>
-                      )}
-                    </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                      “{fb.comment}”
-                    </p>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-3 text-xs text-slate-500">
-                No recruiter feedback notes recorded for your profile yet.
-              </p>
-            )}
+            <div className="mt-3">
+              <FeedbackListClient feedback={feedback} />
+            </div>
           </div>
         </section>
-
-        <div className="lg:col-span-3">
-          <CandidateRightSidebar stats={rightStats} />
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -171,13 +128,7 @@ export default function CandidateInsightsPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="h-72 animate-pulse rounded-2xl bg-slate-100 lg:col-span-3" />
-            <div className="h-80 animate-pulse rounded-2xl bg-slate-100 lg:col-span-6" />
-            <div className="h-72 animate-pulse rounded-2xl bg-slate-100 lg:col-span-3" />
-          </div>
-        </div>
+        <div className="h-80 animate-pulse rounded-2xl bg-slate-100" />
       }
     >
       <LiveCandidateInsights />
