@@ -10,9 +10,18 @@ import {
   RecruiterLeftSidebar,
   RecruiterRightSidebar,
 } from '@/components/shared/RecruiterSidebars';
+import { getCurrentAccountAccessStatus } from '@/lib/accountStatus';
 
 async function RecruiterShell({ children }: { children: ReactNode }) {
   await connection();
+
+  const accountStatus = await getCurrentAccountAccessStatus();
+  if (accountStatus === 'unauthenticated') {
+    redirect('/login');
+  }
+  if (accountStatus === 'suspended') {
+    redirect('/login?error=suspended');
+  }
 
   const recruiterProfile = await getActiveRecruiterProfile();
   if (!recruiterProfile) {

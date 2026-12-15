@@ -1,12 +1,21 @@
 import { betterAuth } from 'better-auth';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
 import { emailOTP } from 'better-auth/plugins/email-otp';
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId, type Document as MongoDocument } from 'mongodb';
 import { CandidateProfile } from '@/models/CandidateProfile';
 import { connectDB } from '@/lib/db';
 import { sendOtpEmail } from '@/lib/mailer';
 
 const mongoUri = process.env.MONGODB_URI;
+export const adminEmails = (process.env.ADMIN_EMAILS || '')
+  .split(',')
+  .map((email) => email.trim().toLowerCase())
+  .filter(Boolean);
+
+interface AuthDatabaseUser extends MongoDocument {
+  email: string;
+  role?: string;
+}
 
 if (!mongoUri) {
   throw new Error('Please define the MONGODB_URI environment variable in .env.local');
@@ -51,12 +60,20 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        before: async (user) => ({
-          data: {
-            ...user,
-            role: user.role === 'recruiter' ? 'recruiter' : 'candidate',
-          },
-        }),
+        before: async (user) => {
+          const isAllowlistedAdmin = adminEmails.includes(user.email.toLowerCase());
+          return {
+            data: {
+              ...user,
+              role: isAllowlistedAdmin
+                ? 'admin'
+                : user.role === 'recruiter'
+                  ? 'recruiter'
+                  : 'candidate',
+              ...(isAllowlistedAdmin ? { status: 'active' } : {}),
+            },
+          };
+        },
         after: async (user) => {
           if (user.role !== 'candidate') return;
 
@@ -89,6 +106,31 @@ export const auth = betterAuth({
         },
       },
     },
+    session: {
+      create: {
+        before: async (session) => {
+          if (!ObjectId.isValid(session.userId)) return;
+
+          const userCollection =
+            client.db().collection<AuthDatabaseUser>('user');
+          const user = await userCollection.findOne({
+            _id: new ObjectId(session.userId),
+          });
+          if (
+            !user ||
+            !adminEmails.includes(user.email.toLowerCase()) ||
+            user.role === 'admin'
+          ) {
+            return;
+          }
+
+          await userCollection.updateOne(
+            { _id: user._id },
+            { $set: { role: 'admin', status: 'active' } }
+          );
+        },
+      },
+    },
   },
   plugins: [
     emailOTP({
@@ -96,6 +138,7 @@ export const auth = betterAuth({
       expiresIn: 600,
       allowedAttempts: 5,
       storeOTP: 'hashed',
+      disableSignUp: true,
       sendVerificationOnSignUp: true,
       sendVerificationOTP: async ({ email, otp, type }) => {
         await sendOtpEmail({ to: email, otp, type });

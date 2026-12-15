@@ -35,7 +35,9 @@ export default function Navbar() {
   const navLinks = [
     { href: '/candidate', label: 'Candidate Hub', icon: UserCheck },
     { href: '/', label: 'Talent Feed', icon: Briefcase },
-    { href: '/admin', label: 'Admin', icon: ShieldCheck },
+    ...(user?.role === 'admin'
+      ? [{ href: '/admin', label: 'Admin', icon: ShieldCheck }]
+      : []),
   ];
 
   const handleSignOut = async () => {

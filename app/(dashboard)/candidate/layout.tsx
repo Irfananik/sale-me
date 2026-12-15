@@ -10,9 +10,18 @@ import {
   CandidateLeftSidebar,
   CandidateRightSidebar,
 } from '@/components/shared/CandidateSidebars';
+import { getCurrentAccountAccessStatus } from '@/lib/accountStatus';
 
 async function CandidateShell({ children }: { children: ReactNode }) {
   await connection();
+
+  const accountStatus = await getCurrentAccountAccessStatus();
+  if (accountStatus === 'unauthenticated') {
+    redirect('/login');
+  }
+  if (accountStatus === 'suspended') {
+    redirect('/login?error=suspended');
+  }
 
   const candidate = await getActiveCandidateProfile();
   if (!candidate) {
