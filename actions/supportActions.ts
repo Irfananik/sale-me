@@ -1,9 +1,8 @@
 'use server';
 
-import { headers } from 'next/headers';
 import type { Types } from 'mongoose';
 import type { AdminMessageThreadItem } from '@/types';
-import { auth } from '@/lib/auth';
+import { requireRoleSession } from '@/lib/authGuard';
 import { connectDB } from '@/lib/db';
 import { AdminMessage } from '@/models/AdminMessage';
 
@@ -26,20 +25,6 @@ interface RawSupportThread {
   }>;
   createdAt: Date;
   updatedAt: Date;
-}
-
-async function getSignedInUser() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  if (
-    !session?.user?.id ||
-    (role !== 'candidate' && role !== 'recruiter')
-  ) {
-    return null;
-  }
-  return { session, role };
 }
 
 function serializeThread(thread: RawSupportThread): AdminMessageThreadItem {
@@ -66,22 +51,24 @@ function serializeThread(thread: RawSupportThread): AdminMessageThreadItem {
 }
 
 export async function getUnreadAdminMessagesCount(): Promise<number> {
-  const user = await getSignedInUser();
-  if (!user) return 0;
+  const { session } = await requireRoleSession(
+    ['candidate', 'recruiter'],
+    { allowPendingRecruiter: true }
+  );
   await connectDB();
   return AdminMessage.countDocuments({
-    userId: user.session.user.id,
+    userId: session.user.id,
     isReadByUser: false,
   });
 }
 
 export async function getUserSupportThreads(): Promise<AdminMessageThreadItem[]> {
-  const user = await getSignedInUser();
-  if (!user) {
-    throw new Error('Only signed-in candidates and recruiters can access support messages.');
-  }
+  const { session } = await requireRoleSession(
+    ['candidate', 'recruiter'],
+    { allowPendingRecruiter: true }
+  );
   await connectDB();
-  const threads = await AdminMessage.find({ userId: user.session.user.id })
+  const threads = await AdminMessage.find({ userId: session.user.id })
     .sort({ updatedAt: -1 })
     .lean<RawSupportThread[]>();
   return threads.map(serializeThread);

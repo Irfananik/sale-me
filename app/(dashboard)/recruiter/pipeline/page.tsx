@@ -13,6 +13,7 @@ import type {
   RecruiterFeedbackThread,
   RecruiterInterviewThread,
 } from '@/types';
+import { requireRoleSession } from '@/lib/authGuard';
 
 type PipelineEntry =
   | { kind: 'invite'; item: RecruiterInterviewThread }
@@ -20,6 +21,7 @@ type PipelineEntry =
 
 async function RecruiterPipelineContent() {
   await connection();
+  await requireRoleSession(['recruiter'], { allowPendingRecruiter: false });
   const communications = await getRecruiterCommunications();
   if (!communications) {
     redirect('/login');

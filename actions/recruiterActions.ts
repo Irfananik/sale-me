@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { auth } from '@/lib/auth';
+import { requireRoleSession } from '@/lib/authGuard';
 import { connectDB } from '@/lib/db';
 import { CandidateProfile } from '@/models/CandidateProfile';
 import { FeedbackNote } from '@/models/FeedbackNote';
@@ -265,13 +266,14 @@ export async function getFilteredCandidates(
 }
 
 export async function getCandidateById(candidateId: string, incrementView = false) {
+  await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
   await connectDB();
 
   const doc = incrementView
     ? await CandidateProfile.findOneAndUpdate(
         { _id: candidateId, isPublished: { $ne: false } },
         { $inc: { profileViewsCount: 1 } },
-        { new: true }
+        { returnDocument: 'after' }
       ).lean<RawCandidateDoc>()
     : await CandidateProfile.findOne({
         _id: candidateId,
@@ -325,18 +327,8 @@ export async function submitRecruiterFeedback(input: {
   companyName: string;
   comment: string;
 }) {
+  const { session } = await requireRoleSession(['recruiter']);
   try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-    const role = (session?.user as { role?: string } | undefined)?.role;
-    if (!session || (role !== 'recruiter' && role !== 'admin')) {
-      return {
-        success: false,
-        error: 'Only signed-in recruiters can send invitations or feedback.',
-      };
-    }
-
     await connectDB();
 
     if (!input.comment.trim()) {
@@ -387,18 +379,8 @@ export async function sendInterviewInvite(input: {
   jobRole: string;
   message: string;
 }) {
+  const { session } = await requireRoleSession(['recruiter']);
   try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-    const role = (session?.user as { role?: string } | undefined)?.role;
-    if (!session || (role !== 'recruiter' && role !== 'admin')) {
-      return {
-        success: false,
-        error: 'Only signed-in recruiters can send invitations or feedback.',
-      };
-    }
-
     await connectDB();
 
     if (!input.jobRole.trim() || !input.message.trim()) {
@@ -445,6 +427,7 @@ export async function sendInterviewInvite(input: {
 }
 
 export async function getRecruiterRightSidebarStats(): Promise<RecruiterRightSidebarStats> {
+  await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
   await connectDB();
 
   const [
@@ -476,13 +459,7 @@ export async function getRecruiterRightSidebarStats(): Promise<RecruiterRightSid
 }
 
 export async function getActiveRecruiterProfile(): Promise<RecruiterProfileData | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  if (!session || (role !== 'recruiter' && role !== 'admin')) {
-    return null;
-  }
+  const { session } = await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
 
   await connectDB();
   const sessionUser = session.user as { companyName?: string };
@@ -497,7 +474,7 @@ export async function getActiveRecruiterProfile(): Promise<RecruiterProfileData 
         companyName,
       },
     },
-    { new: true, upsert: true, setDefaultsOnInsert: true }
+    { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
   ).lean<RawRecruiterProfile>();
 
   return profile ? serializeRecruiterProfile(profile) : null;
@@ -506,15 +483,11 @@ export async function getActiveRecruiterProfile(): Promise<RecruiterProfileData 
 export async function updateRecruiterProfile(
   payload: UpdateRecruiterProfileInput
 ): Promise<{ success: boolean; error?: string; profile?: RecruiterProfileData }> {
+  const { session } = await requireRoleSession(
+    ['recruiter'],
+    { allowPendingRecruiter: true }
+  );
   try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-    const role = (session?.user as { role?: string } | undefined)?.role;
-    if (!session || (role !== 'recruiter' && role !== 'admin')) {
-      return { success: false, error: 'Only recruiters can update a recruiter profile.' };
-    }
-
     const fullName = payload.fullName.trim();
     const companyName = payload.companyName.trim();
     const companyWebsite = (payload.companyWebsite || '').trim();
@@ -548,7 +521,7 @@ export async function updateRecruiterProfile(
           hiringFocus: [...new Set(payload.hiringFocus.map((item) => item.trim()).filter(Boolean))],
         },
       },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+      { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true }
     ).lean<RawRecruiterProfile>();
 
     if (!profile) {
@@ -574,13 +547,7 @@ export async function updateRecruiterProfile(
 }
 
 export async function getRecruiterOverviewStats(): Promise<RecruiterOverviewStats | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  if (!session || (role !== 'recruiter' && role !== 'admin')) {
-    return null;
-  }
+  const { session } = await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
 
   await connectDB();
   const recruiterId = session.user.id;
@@ -605,24 +572,18 @@ export async function getRecruiterOverviewStats(): Promise<RecruiterOverviewStat
 }
 
 export async function getRecruiterCommunications(): Promise<RecruiterCommunications | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  if (!session || (role !== 'recruiter' && role !== 'admin')) {
-    return null;
-  }
+  const { session } = await requireRoleSession(
+    ['recruiter'],
+    { allowPendingRecruiter: true }
+  );
 
   await connectDB();
-  const ownerFilter =
-    (session.user as { role?: string }).role === 'admin'
-      ? {}
-      : {
-          $or: [
-            { recruiterId: session.user.id },
-            { recruiterName: session.user.name },
-          ],
-        };
+  const ownerFilter = {
+    $or: [
+      { recruiterId: session.user.id },
+      { recruiterName: session.user.name },
+    ],
+  };
   const [feedback, invitations] = await Promise.all([
     FeedbackNote.find(ownerFilter)
       .sort({ updatedAt: -1, createdAt: -1 })
@@ -695,24 +656,15 @@ export async function getRecruiterCommunications(): Promise<RecruiterCommunicati
 }
 
 export async function getRecruiterLeftSidebarCounts(): Promise<RecruiterLeftSidebarCounts> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  if (!session || (role !== 'recruiter' && role !== 'admin')) {
-    return { pipelineCount: 0, feedbackRepliesCount: 0, interviewRepliesCount: 0 };
-  }
+  const { session } = await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
 
   await connectDB();
-  const ownerFilter =
-    role === 'admin'
-      ? {}
-      : {
-          $or: [
-            { recruiterId: session.user.id },
-            { recruiterName: session.user.name },
-          ],
-        };
+  const ownerFilter = {
+    $or: [
+      { recruiterId: session.user.id },
+      { recruiterName: session.user.name },
+    ],
+  };
   const [feedback, invitations, feedbackRepliesCount, interviewRepliesCount] =
     await Promise.all([
       FeedbackNote.find(ownerFilter)
@@ -746,25 +698,18 @@ export async function markRecruiterFeedbackRead(): Promise<{
   success: boolean;
   error?: string;
 }> {
+  const { session } = await requireRoleSession(
+    ['recruiter'],
+    { allowPendingRecruiter: true }
+  );
   try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-    const role = (session?.user as { role?: string } | undefined)?.role;
-    if (!session?.user?.id || (role !== 'recruiter' && role !== 'admin')) {
-      return { success: false, error: 'Only signed-in recruiters can mark feedback as read.' };
-    }
-
     await connectDB();
-    const ownerFilter =
-      role === 'admin'
-        ? {}
-        : {
-            $or: [
-              { recruiterId: session.user.id },
-              { recruiterName: session.user.name },
-            ],
-          };
+    const ownerFilter = {
+      $or: [
+        { recruiterId: session.user.id },
+        { recruiterName: session.user.name },
+      ],
+    };
     await FeedbackNote.updateMany(
       { ...ownerFilter, isReadByRecruiter: { $ne: true } },
       { $set: { isReadByRecruiter: true } }
@@ -781,25 +726,15 @@ export async function markRecruiterInvitationsRead(): Promise<{
   success: boolean;
   error?: string;
 }> {
+  const { session } = await requireRoleSession(['recruiter']);
   try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-    const role = (session?.user as { role?: string } | undefined)?.role;
-    if (!session?.user?.id || (role !== 'recruiter' && role !== 'admin')) {
-      return { success: false, error: 'Only signed-in recruiters can mark invitations as read.' };
-    }
-
     await connectDB();
-    const ownerFilter =
-      role === 'admin'
-        ? {}
-        : {
-            $or: [
-              { recruiterId: session.user.id },
-              { recruiterName: session.user.name },
-            ],
-          };
+    const ownerFilter = {
+      $or: [
+        { recruiterId: session.user.id },
+        { recruiterName: session.user.name },
+      ],
+    };
     await InterviewInvite.updateMany(
       { ...ownerFilter, isReadByRecruiter: { $ne: true } },
       { $set: { isReadByRecruiter: true } }
@@ -844,39 +779,18 @@ async function canReplyToCommunication(
 async function getReplySession(): Promise<{
   session: AuthSession;
   role: CommunicationSenderRole;
-} | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  if (!session?.user?.id) {
-    return null;
-  }
-
-  const storedRole = (session.user as { role?: string }).role;
-  const role: CommunicationSenderRole =
-    storedRole === 'recruiter'
-      ? 'recruiter'
-      : storedRole === 'admin'
-        ? 'admin'
-        : 'candidate';
+}> {
+  const { session, user } = await requireRoleSession(['candidate', 'recruiter', 'admin']);
+  const role = user.role;
   return { session, role };
 }
 
 async function getCommunicationDeleteSession(): Promise<{
   session: AuthSession;
   role: CommunicationSenderRole;
-} | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  if (!session?.user?.id) {
-    return null;
-  }
-
-  const role = (session.user as { role?: string }).role;
-  if (role !== 'candidate' && role !== 'recruiter' && role !== 'admin') {
-    return null;
-  }
+}> {
+  const { session, user } = await requireRoleSession(['candidate', 'recruiter', 'admin']);
+  const role = user.role;
   return { session, role };
 }
 
@@ -900,12 +814,8 @@ function revalidateCommunicationPaths(candidateId?: string): void {
 export async function deleteFeedbackNote(
   feedbackId: string
 ): Promise<{ success: boolean; error?: string }> {
+  const deleteSession = await getCommunicationDeleteSession();
   try {
-    const deleteSession = await getCommunicationDeleteSession();
-    if (!deleteSession) {
-      return { success: false, error: 'You must be signed in to delete feedback.' };
-    }
-
     await connectDB();
     const note = await FeedbackNote.findById(feedbackId)
       .select('candidateId recruiterId recruiterName')
@@ -951,12 +861,8 @@ export async function deleteFeedbackNote(
 export async function deleteInterviewInvite(
   inviteId: string
 ): Promise<{ success: boolean; error?: string }> {
+  const deleteSession = await getCommunicationDeleteSession();
   try {
-    const deleteSession = await getCommunicationDeleteSession();
-    if (!deleteSession) {
-      return { success: false, error: 'You must be signed in to delete invitations.' };
-    }
-
     await connectDB();
     const invite = await InterviewInvite.findById(inviteId)
       .select('candidateId recruiterId recruiterName hiddenForCandidate')
@@ -979,7 +885,7 @@ export async function deleteInterviewInvite(
       const hidden = await InterviewInvite.findByIdAndUpdate(
         inviteId,
         { $set: { hiddenForCandidate: true } },
-        { new: true }
+        { returnDocument: 'after' }
       );
       if (!hidden) {
         return { success: false, error: 'Interview invitation not found.' };
@@ -1016,12 +922,8 @@ export async function deleteFeedbackReply(
   feedbackId: string,
   replyId: string
 ): Promise<{ success: boolean; error?: string }> {
+  const deleteSession = await getCommunicationDeleteSession();
   try {
-    const deleteSession = await getCommunicationDeleteSession();
-    if (!deleteSession) {
-      return { success: false, error: 'You must be signed in to delete replies.' };
-    }
-
     await connectDB();
     const note = await FeedbackNote.findById(feedbackId)
       .select('candidateId replies')
@@ -1060,12 +962,8 @@ export async function deleteInviteReply(
   inviteId: string,
   replyId: string
 ): Promise<{ success: boolean; error?: string }> {
+  const deleteSession = await getCommunicationDeleteSession();
   try {
-    const deleteSession = await getCommunicationDeleteSession();
-    if (!deleteSession) {
-      return { success: false, error: 'You must be signed in to delete replies.' };
-    }
-
     await connectDB();
     const invite = await InterviewInvite.findById(inviteId)
       .select('candidateId replies')
@@ -1104,11 +1002,8 @@ export async function replyToFeedbackNote(
   feedbackId: string,
   message: string
 ): Promise<{ success: boolean; error?: string }> {
+  const replySession = await getReplySession();
   try {
-    const replySession = await getReplySession();
-    if (!replySession) {
-      return { success: false, error: 'You must be signed in to reply.' };
-    }
     const trimmedMessage = message.trim();
     if (!trimmedMessage) {
       return { success: false, error: 'Reply cannot be empty.' };
@@ -1153,7 +1048,7 @@ export async function replyToFeedbackNote(
           },
         },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!updated) {
       return { success: false, error: 'Feedback note not found.' };
@@ -1170,11 +1065,8 @@ export async function replyToInterviewInvite(
   inviteId: string,
   message: string
 ): Promise<{ success: boolean; error?: string }> {
+  const replySession = await getReplySession();
   try {
-    const replySession = await getReplySession();
-    if (!replySession) {
-      return { success: false, error: 'You must be signed in to reply.' };
-    }
     const trimmedMessage = message.trim();
     if (!trimmedMessage) {
       return { success: false, error: 'Reply cannot be empty.' };
@@ -1219,7 +1111,7 @@ export async function replyToInterviewInvite(
           },
         },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!updated) {
       return { success: false, error: 'Interview invitation not found.' };

@@ -20,6 +20,7 @@ import type {
   ManagedUserRow,
 } from '@/types/admin';
 import { auth } from '@/lib/auth';
+import { requireRoleSession } from '@/lib/authGuard';
 import { connectDB } from '@/lib/db';
 import { isPersonalEmailAddress } from '@/lib/emailDomains';
 import { sendOtpEmail } from '@/lib/mailer';
@@ -111,15 +112,7 @@ interface RawAdminMessage {
 }
 
 async function requireAdminSession(): Promise<AuthSession> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  const role = (session?.user as { role?: string } | undefined)?.role;
-
-  if (!session?.user?.id || role !== 'admin') {
-    throw new Error('Unauthorized: Admin access required.');
-  }
-
+  const { session } = await requireRoleSession(['admin']);
   return session;
 }
 
@@ -402,7 +395,7 @@ export async function updateAdminProfile(payload: {
       $set: { fullName, avatarUrl, jobTitle, bio },
       $setOnInsert: { userId: session.user.id },
     },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', runValidators: true, setDefaultsOnInsert: true }
   );
   await auth.api.updateUser({
     headers: await headers(),
@@ -543,7 +536,7 @@ export async function verifyAndCreateAdmin(
         avatarUrl: existingUser?.image || '',
       },
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   );
   await logActivity(session, `Added ${email} as a platform administrator.`);
   revalidatePath('/admin');
@@ -665,7 +658,7 @@ export async function updateUserRole(
           avatarUrl: user.image || '',
         },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
   }
 
@@ -689,7 +682,7 @@ export async function toggleCandidateProfileVisibility(
   const profile = await CandidateProfile.findByIdAndUpdate(
     profileId,
     { $set: { isPublished } },
-    { new: true }
+    { returnDocument: 'after' }
   ).select('fullName');
   if (!profile) return { success: false, error: 'Candidate profile not found.' };
   await logActivity(
@@ -712,7 +705,7 @@ export async function toggleCandidateAdminVerified(
   const profile = await CandidateProfile.findByIdAndUpdate(
     profileId,
     { $set: { isVerifiedByAdmin } },
-    { new: true }
+    { returnDocument: 'after' }
   ).select('fullName');
   if (!profile) return { success: false, error: 'Candidate profile not found.' };
   await logActivity(
@@ -757,7 +750,7 @@ export async function toggleRecruiterAdminVerified(
           isVerifiedByAdmin: true,
         },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     ).lean();
     if (!starterProfile) {
       throw new Error('Unable to create the recruiter profile.');
@@ -905,21 +898,15 @@ export async function replyToAdminMessage(
   threadId: string,
   messageInput: string
 ): Promise<{ success: boolean; error?: string }> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  if (!session?.user?.id) {
-    return { success: false, error: 'Sign in to reply to this support thread.' };
-  }
-  const role = (session.user as { role?: string }).role;
+  const { session, user } = await requireRoleSession(
+    ['admin', 'candidate', 'recruiter'],
+    { allowPendingRecruiter: true }
+  );
+  const role = user.role;
   const message = messageInput.trim();
   if (!Types.ObjectId.isValid(threadId) || !message || message.length > 4000) {
     return { success: false, error: 'Enter a valid reply of up to 4,000 characters.' };
   }
-  if (role !== 'admin' && role !== 'candidate' && role !== 'recruiter') {
-    return { success: false, error: 'You are not allowed to reply to support threads.' };
-  }
-
   await connectDB();
   const thread = await AdminMessage.findById(threadId).lean<RawAdminMessage | null>();
   if (!thread) return { success: false, error: 'Support thread not found.' };
@@ -961,13 +948,11 @@ export async function markAdminMessagesRead(
   role: 'admin' | 'user',
   threadId?: string
 ): Promise<{ success: boolean; error?: string }> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  const sessionRole = (session?.user as { role?: string } | undefined)?.role;
-  if (!session?.user?.id) {
-    return { success: false, error: 'Sign in to view support messages.' };
-  }
+  const { session, user } = await requireRoleSession(
+    ['admin', 'candidate', 'recruiter'],
+    { allowPendingRecruiter: true }
+  );
+  const sessionRole = user.role;
   if (
     (role === 'admin' && sessionRole !== 'admin') ||
     (role === 'user' && sessionRole !== 'candidate' && sessionRole !== 'recruiter')

@@ -4,9 +4,11 @@ import { redirect } from 'next/navigation';
 import { getRecruiterCommunications } from '@/actions/recruiterActions';
 import RecruiterCommunicationList from '@/components/recruiter/RecruiterCommunicationList';
 import CommunicationReadTracker from '@/components/shared/CommunicationReadTracker';
+import { requireRoleSession } from '@/lib/authGuard';
 
 async function RecruiterInvitationsContent() {
   await connection();
+  await requireRoleSession(['recruiter'], { allowPendingRecruiter: false });
   const communications = await getRecruiterCommunications();
   if (!communications) {
     redirect('/login');

@@ -1,26 +1,10 @@
 import { Suspense } from 'react';
-import { headers } from 'next/headers';
 import { connection } from 'next/server';
-import { redirect } from 'next/navigation';
 import { getAdminDashboardData } from '@/actions/adminActions';
 import AdminDashboardClient from '@/components/admin/AdminDashboardClient';
-import { auth } from '@/lib/auth';
 
 async function LiveAdminConsole() {
   await connection();
-
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  if (!session?.user?.id) {
-    redirect('/login');
-  }
-
-  const role = (session.user as { role?: string }).role;
-  if (role !== 'admin') {
-    redirect('/');
-  }
-
   const data = await getAdminDashboardData();
   return <AdminDashboardClient initialData={data} />;
 }

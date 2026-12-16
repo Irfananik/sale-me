@@ -1,5 +1,4 @@
 import { Suspense, type ReactNode } from 'react';
-import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import {
   getActiveRecruiterProfile,
@@ -10,19 +9,11 @@ import {
   RecruiterLeftSidebar,
   RecruiterRightSidebar,
 } from '@/components/shared/RecruiterSidebars';
-import { getCurrentAccountAccessStatus } from '@/lib/accountStatus';
+import { requireRoleSession } from '@/lib/authGuard';
 import { getUnreadAdminMessagesCount } from '@/actions/supportActions';
 
 async function RecruiterShell({ children }: { children: ReactNode }) {
-  await connection();
-
-  const accountStatus = await getCurrentAccountAccessStatus();
-  if (accountStatus === 'unauthenticated') {
-    redirect('/login');
-  }
-  if (accountStatus === 'suspended') {
-    redirect('/login?error=suspended');
-  }
+  await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
 
   const recruiterProfile = await getActiveRecruiterProfile();
   if (!recruiterProfile) {

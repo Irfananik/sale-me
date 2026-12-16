@@ -8,6 +8,7 @@ import { connectDB } from '@/lib/db';
 import { CandidateProfile } from '@/models/CandidateProfile';
 import { FeedbackNote } from '@/models/FeedbackNote';
 import { InterviewInvite } from '@/models/InterviewInvite';
+import { requireRoleSession } from '@/lib/authGuard';
 import {
   CandidateProfileData,
   EducationItem,
@@ -164,48 +165,40 @@ function serializeCandidate(doc: RawCandidateDoc): CandidateProfileData {
 export async function getActiveCandidateProfile(
   candidateId?: string
 ): Promise<CandidateProfileData | null> {
+  const { session } = await requireRoleSession(['candidate']);
   await connectDB();
 
   if (candidateId) {
-    const byId = await CandidateProfile.findById(candidateId).lean<RawCandidateDoc>();
+    const byId = await CandidateProfile.findOne({
+      _id: candidateId,
+      userId: session.user.id,
+    }).lean<RawCandidateDoc>();
     return byId ? serializeCandidate(byId) : null;
   }
 
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+  let ownProfile = await CandidateProfile.findOne({
+    userId: session.user.id,
+  }).lean<RawCandidateDoc>();
 
-  if (session?.user?.id) {
-    let ownProfile = await CandidateProfile.findOne({
+  if (!ownProfile) {
+    const created = await CandidateProfile.create({
       userId: session.user.id,
-    }).lean<RawCandidateDoc>();
-
-    if (!ownProfile) {
-      const created = await CandidateProfile.create({
-        userId: session.user.id,
-        fullName: session.user.name || 'New Candidate',
-        avatarUrl: session.user.image || '',
-        headline: 'Full-Stack Web Developer',
-        bio: '',
-        skills: [],
-        experienceYears: 0,
-        location: 'Kyoto, Japan',
-        availability: 'actively_looking',
-        education: [],
-        workHistory: [],
-        isFreshGraduate: false,
-      });
-      ownProfile = created.toObject() as unknown as RawCandidateDoc;
-    }
-
-    return serializeCandidate(ownProfile);
+      fullName: session.user.name || 'New Candidate',
+      avatarUrl: session.user.image || '',
+      headline: 'Full-Stack Web Developer',
+      bio: '',
+      skills: [],
+      experienceYears: 0,
+      location: 'Kyoto, Japan',
+      availability: 'actively_looking',
+      education: [],
+      workHistory: [],
+      isFreshGraduate: false,
+    });
+    ownProfile = created.toObject() as unknown as RawCandidateDoc;
   }
 
-  const fallback = await CandidateProfile.findOne()
-    .sort({ createdAt: 1 })
-    .lean<RawCandidateDoc>();
-
-  return fallback ? serializeCandidate(fallback) : null;
+  return serializeCandidate(ownProfile);
 }
 
 export interface UpdateCandidateProfileInput {
@@ -226,24 +219,16 @@ export async function updateCandidateProfile(
   candidateId: string,
   payload: UpdateCandidateProfileInput
 ): Promise<{ success: boolean; error?: string; profile?: CandidateProfileData }> {
+  const { session } = await requireRoleSession(['candidate']);
   try {
     await connectDB();
-
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-
-    if (!session?.user?.id) {
-      return { success: false, error: 'You must be signed in to update a profile.' };
-    }
 
     const existing = await CandidateProfile.findById(candidateId);
     if (!existing) {
       return { success: false, error: 'Candidate profile not found.' };
     }
 
-    const userRole = (session.user as Record<string, unknown>).role;
-    if (existing.userId && existing.userId !== session.user.id && userRole !== 'admin') {
+    if (existing.userId !== session.user.id) {
       return { success: false, error: 'Unauthorized to edit this profile.' };
     }
 
@@ -290,7 +275,7 @@ export async function updateCandidateProfile(
           updatedAt: new Date(),
         },
       },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).lean<RawCandidateDoc>();
 
     if (!updated) {
@@ -380,33 +365,20 @@ export async function respondToInterviewInvite(
   inviteId: string,
   status: 'accepted' | 'declined'
 ): Promise<{ success: boolean; error?: string }> {
+  const { session } = await requireRoleSession(['candidate']);
   try {
     await connectDB();
-
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-
-    if (!session?.user?.id) {
-      return { success: false, error: 'You must be signed in to respond.' };
-    }
-
-    const role = (session.user as { role?: string }).role;
     const invite = await InterviewInvite.findById(inviteId).select('candidateId');
     if (!invite) {
       return { success: false, error: 'Invitation not found.' };
     }
 
-    if (role === 'candidate') {
-      const ownsCandidateProfile = await CandidateProfile.exists({
-        _id: invite.candidateId,
-        userId: session.user.id,
-      });
-      if (!ownsCandidateProfile) {
-        return { success: false, error: 'You are not authorized to respond to this invitation.' };
-      }
-    } else if (role !== 'admin') {
-      return { success: false, error: 'Only candidates can respond to invitations.' };
+    const ownsCandidateProfile = await CandidateProfile.exists({
+      _id: invite.candidateId,
+      userId: session.user.id,
+    });
+    if (!ownsCandidateProfile) {
+      return { success: false, error: 'You are not authorized to respond to this invitation.' };
     }
 
     const updated = await InterviewInvite.findByIdAndUpdate(
@@ -414,10 +386,10 @@ export async function respondToInterviewInvite(
       {
         $set: {
           status,
-          ...(role === 'candidate' ? { isReadByRecruiter: false } : {}),
+          isReadByRecruiter: false,
         },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!updated) {
@@ -443,7 +415,15 @@ export async function respondToInterviewInvite(
 export async function getCandidateRightSidebarStats(
   candidate: CandidateProfileData
 ): Promise<CandidateRightSidebarStats> {
+  const { session } = await requireRoleSession(['candidate']);
   await connectDB();
+  const ownsProfile = await CandidateProfile.exists({
+    _id: candidate.id,
+    userId: session.user.id,
+  });
+  if (!ownsProfile) {
+    throw new Error('You are not authorized to view these candidate statistics.');
+  }
 
   // 1. Calculate real Profile Completeness %
   const checks = [
@@ -500,7 +480,15 @@ export async function getCandidateRightSidebarStats(
 export async function getCandidateLeftSidebarCounts(
   candidate: CandidateProfileData
 ): Promise<CandidateLeftSidebarCounts> {
+  const { session } = await requireRoleSession(['candidate']);
   await connectDB();
+  const ownsProfile = await CandidateProfile.exists({
+    _id: candidate.id,
+    userId: session.user.id,
+  });
+  if (!ownsProfile) {
+    throw new Error('You are not authorized to view these candidate counts.');
+  }
   const [feedbackBadgeCount, invitationsBadgeCount] = await Promise.all([
     FeedbackNote.countDocuments({
       candidateId: candidate.id,
@@ -520,15 +508,8 @@ export async function markCandidateFeedbackRead(): Promise<{
   success: boolean;
   error?: string;
 }> {
+  const { session } = await requireRoleSession(['candidate']);
   try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-    const role = (session?.user as { role?: string } | undefined)?.role;
-    if (!session?.user?.id || role !== 'candidate') {
-      return { success: false, error: 'Only signed-in candidates can mark feedback as read.' };
-    }
-
     await connectDB();
     const candidate = await CandidateProfile.findOne({ userId: session.user.id })
       .select('_id')
@@ -553,15 +534,8 @@ export async function markCandidateInvitationsRead(): Promise<{
   success: boolean;
   error?: string;
 }> {
+  const { session } = await requireRoleSession(['candidate']);
   try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-    const role = (session?.user as { role?: string } | undefined)?.role;
-    if (!session?.user?.id || role !== 'candidate') {
-      return { success: false, error: 'Only signed-in candidates can mark invitations as read.' };
-    }
-
     await connectDB();
     const candidate = await CandidateProfile.findOne({ userId: session.user.id })
       .select('_id')

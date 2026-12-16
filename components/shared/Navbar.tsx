@@ -32,13 +32,18 @@ export default function Navbar() {
       }
     | undefined;
 
-  const navLinks = [
-    { href: '/candidate', label: 'Candidate Hub', icon: UserCheck },
-    { href: '/', label: 'Talent Feed', icon: Briefcase },
-    ...(user?.role === 'admin'
-      ? [{ href: '/admin', label: 'Admin', icon: ShieldCheck }]
-      : []),
-  ];
+  const role = (session?.user as { role?: string } | undefined)?.role;
+  const navItems = isPending
+    ? []
+    : !session?.user
+      ? [{ href: '/', label: 'Talent Hub', icon: Briefcase }]
+      : role === 'candidate'
+        ? [{ href: '/candidate', label: 'Candidate', icon: UserCheck }]
+        : role === 'recruiter'
+          ? [{ href: '/', label: 'Talent Hub', icon: Briefcase }]
+          : role === 'admin'
+            ? [{ href: '/admin', label: 'Admin', icon: ShieldCheck }]
+            : [];
 
   const handleSignOut = async () => {
     setAuthError(null);
@@ -80,7 +85,7 @@ export default function Navbar() {
 
         {/* Desktop Nav */}
         <nav className="hidden items-center gap-1 md:flex">
-          {navLinks.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const isActive =
               item.href === '/' ? pathname === '/' : pathname?.startsWith(item.href);
@@ -190,7 +195,7 @@ export default function Navbar() {
                 </button>
               </div>
             )}
-            {navLinks.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const isActive =
                 item.href === '/' ? pathname === '/' : pathname?.startsWith(item.href);

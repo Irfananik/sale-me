@@ -20,8 +20,13 @@ function getInitials(name: string): string {
     .toUpperCase() || 'RC';
 }
 
-async function RecruiterOverviewContent() {
+async function RecruiterOverviewContent({
+  searchParams,
+}: {
+  searchParams: Promise<{ notice?: string }>;
+}) {
   await connection();
+  const { notice } = await searchParams;
   const [profile, stats] = await Promise.all([
     getActiveRecruiterProfile(),
     getRecruiterOverviewStats(),
@@ -70,6 +75,14 @@ async function RecruiterOverviewContent() {
 
   return (
     <section className="space-y-5">
+      {notice === 'pending_approval' && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
+        >
+          Your recruiter account is awaiting administrator approval. Outreach unlocks once an administrator approves your account.
+        </div>
+      )}
       <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <div>
           <h1 className="text-lg font-bold text-slate-900">Recruiter Overview</h1>
@@ -156,10 +169,14 @@ async function RecruiterOverviewContent() {
   );
 }
 
-export default function RecruiterOverviewPage() {
+export default function RecruiterOverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ notice?: string }>;
+}) {
   return (
     <Suspense fallback={<div className="h-96 animate-pulse rounded-2xl bg-slate-100" />}>
-      <RecruiterOverviewContent />
+      <RecruiterOverviewContent searchParams={searchParams} />
     </Suspense>
   );
 }
