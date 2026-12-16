@@ -232,7 +232,7 @@ export async function getFilteredCandidates(
 ): Promise<CandidateProfileData[]> {
   await connectDB();
 
-  const mongoQuery: Record<string, unknown> = {};
+  const mongoQuery: Record<string, unknown> = { isPublished: { $ne: false } };
 
   if (filters?.availability && filters.availability !== 'all') {
     mongoQuery.availability = filters.availability;
@@ -268,12 +268,15 @@ export async function getCandidateById(candidateId: string, incrementView = fals
   await connectDB();
 
   const doc = incrementView
-    ? await CandidateProfile.findByIdAndUpdate(
-        candidateId,
+    ? await CandidateProfile.findOneAndUpdate(
+        { _id: candidateId, isPublished: { $ne: false } },
         { $inc: { profileViewsCount: 1 } },
         { new: true }
       ).lean<RawCandidateDoc>()
-    : await CandidateProfile.findById(candidateId).lean<RawCandidateDoc>();
+    : await CandidateProfile.findOne({
+        _id: candidateId,
+        isPublished: { $ne: false },
+      }).lean<RawCandidateDoc>();
 
   if (!doc) return null;
 

@@ -1,20 +1,36 @@
 'use server';
 
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import mongoose, { Types } from 'mongoose';
 import type { Document as MongoDocument } from 'mongodb';
-import type { AccountStatus } from '@/types';
+import type {
+  AccountStatus,
+  AdminInvitationOverviewItem,
+  AdminMessageThreadItem,
+  AdminProfileItem,
+  AdminRosterItem,
+  CommunicationSenderRole,
+} from '@/types';
 import type {
   AdminActivityRow,
+  AdminDashboardData,
   AdminFeedbackRow,
   ManagedUserRow,
 } from '@/types/admin';
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
+import { isPersonalEmailAddress } from '@/lib/emailDomains';
+import { sendOtpEmail } from '@/lib/mailer';
 import { AdminLog } from '@/models/AdminLog';
+import { AdminMessage } from '@/models/AdminMessage';
+import { AdminOtpRequest } from '@/models/AdminOtpRequest';
+import { AdminProfile } from '@/models/AdminProfile';
 import { CandidateProfile } from '@/models/CandidateProfile';
 import { FeedbackNote } from '@/models/FeedbackNote';
+import { InterviewInvite } from '@/models/InterviewInvite';
+import { RecruiterProfile } from '@/models/RecruiterProfile';
 
 type AuthSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
 
@@ -23,6 +39,36 @@ interface BetterAuthUserDocument extends MongoDocument {
   email?: string;
   role?: string;
   status?: string;
+  image?: string | null;
+  companyName?: string;
+  createdAt?: Date | string;
+}
+
+interface RawCandidateProfile {
+  _id: Types.ObjectId;
+  userId?: string;
+  fullName?: string;
+  avatarUrl?: string;
+  isPublished?: boolean;
+  isVerifiedByAdmin?: boolean;
+}
+
+interface RawRecruiterProfile {
+  _id: Types.ObjectId;
+  userId: string;
+  companyName?: string;
+  isVerifiedByAdmin?: boolean;
+}
+
+interface RawInterviewInvite {
+  _id: Types.ObjectId;
+  candidateId: Types.ObjectId;
+  recruiterId?: string;
+  recruiterName?: string;
+  companyName?: string;
+  jobRole?: string;
+  status?: 'pending' | 'accepted' | 'declined';
+  hiddenForCandidate?: boolean;
   createdAt?: Date | string;
 }
 
@@ -36,16 +82,32 @@ interface RawFeedbackNote {
   isFlagged?: boolean;
 }
 
-interface CandidateNameDocument {
-  _id: Types.ObjectId;
-  fullName?: string;
-}
-
 interface RawAdminLog {
   _id: Types.ObjectId;
   adminName?: string;
   description?: string;
   createdAt?: Date | string;
+}
+
+interface RawAdminMessage {
+  _id: Types.ObjectId;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userRole: 'candidate' | 'recruiter';
+  subject: string;
+  reason: string;
+  isReadByUser: boolean;
+  isReadByAdmin: boolean;
+  replies: Array<{
+    _id?: Types.ObjectId;
+    senderRole: CommunicationSenderRole;
+    senderName: string;
+    message: string;
+    createdAt: Date;
+  }>;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 async function requireAdminSession(): Promise<AuthSession> {
@@ -66,8 +128,12 @@ function getUserCollection() {
   if (!database) {
     throw new Error('MongoDB connection is not available.');
   }
-
   return database.collection<BetterAuthUserDocument>('user');
+}
+
+function normalizeStatus(status?: string): AccountStatus {
+  if (status === 'suspended' || status === 'pending_approval') return status;
+  return 'active';
 }
 
 function serializeCreatedAt(value?: Date | string): string {
@@ -76,55 +142,201 @@ function serializeCreatedAt(value?: Date | string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toISOString();
 }
 
-export async function getAdminDashboardData(): Promise<{
-  users: ManagedUserRow[];
-  comments: AdminFeedbackRow[];
-  activities: AdminActivityRow[];
-}> {
-  await requireAdminSession();
+function getActorName(session: AuthSession): string {
+  return session.user.name || session.user.email || 'Platform Administrator';
+}
+
+async function logActivity(session: AuthSession, description: string): Promise<void> {
+  await AdminLog.create({
+    adminName: getActorName(session),
+    description,
+  });
+}
+
+function revalidateAdminAndPublic(): void {
+  revalidatePath('/admin');
+  revalidatePath('/');
+}
+
+function serializeMessageThread(thread: RawAdminMessage): AdminMessageThreadItem {
+  return {
+    id: thread._id.toString(),
+    userId: thread.userId,
+    userName: thread.userName,
+    userEmail: thread.userEmail,
+    userRole: thread.userRole,
+    subject: thread.subject,
+    reason: thread.reason,
+    isReadByUser: thread.isReadByUser,
+    isReadByAdmin: thread.isReadByAdmin,
+    replies: thread.replies.map((reply) => ({
+      id: reply._id?.toString() || '',
+      senderRole: reply.senderRole,
+      senderName: reply.senderName,
+      message: reply.message,
+      createdAt: reply.createdAt.toISOString(),
+    })),
+    createdAt: thread.createdAt.toISOString(),
+    updatedAt: thread.updatedAt.toISOString(),
+  };
+}
+
+export async function getAdminDashboardData(): Promise<AdminDashboardData> {
+  const session = await requireAdminSession();
   await connectDB();
 
-  const userDocuments = await getUserCollection()
+  const userCollection = getUserCollection();
+  const currentUserId = session.user.id;
+  if (!Types.ObjectId.isValid(currentUserId)) {
+    throw new Error('Administrator account has an invalid user ID.');
+  }
+
+  const currentUser = await userCollection.findOne({
+    _id: new Types.ObjectId(currentUserId),
+    role: 'admin',
+  });
+  if (!currentUser) {
+    throw new Error('Administrator account not found.');
+  }
+
+  let currentProfile = await AdminProfile.findOne({ userId: currentUserId }).lean();
+  if (!currentProfile) {
+    currentProfile = await AdminProfile.create({
+      userId: currentUserId,
+      fullName: currentUser.name || 'System Administrator',
+      avatarUrl: currentUser.image || '',
+    }).then((profile) => profile.toObject());
+    await logActivity(session, 'Created the starter administrator profile.');
+  }
+  if (!currentProfile) {
+    throw new Error('Unable to load the administrator profile.');
+  }
+
+  const allUsers = await userCollection
     .find({})
     .sort({ createdAt: -1 })
     .toArray();
+  const recruiterUserIds = allUsers
+    .filter((user) => user.role === 'recruiter')
+    .map((user) => user._id.toString());
 
-  const users: ManagedUserRow[] = userDocuments.map((doc) => ({
-    id: doc._id.toString(),
-    name: doc.name || '',
-    email: doc.email || '',
-    role:
-      doc.role === 'admin'
-        ? 'admin'
-        : doc.role === 'recruiter'
-          ? 'recruiter'
-          : 'candidate',
-    status:
-      doc.status === 'suspended' || doc.status === 'pending_approval'
-        ? doc.status
-        : 'active',
-    createdAt: serializeCreatedAt(doc.createdAt),
-  }));
+  const [
+    allCandidateProfiles,
+    recruiterProfiles,
+    rawInvitations,
+    rawNotes,
+    rawThreads,
+    rawActivities,
+    adminProfiles,
+  ] = await Promise.all([
+    CandidateProfile.find()
+      .select('_id userId fullName avatarUrl isPublished isVerifiedByAdmin')
+      .lean<RawCandidateProfile[]>(),
+    recruiterUserIds.length
+      ? RecruiterProfile.find({ userId: { $in: recruiterUserIds } })
+          .select('_id userId companyName isVerifiedByAdmin')
+          .lean<RawRecruiterProfile[]>()
+      : Promise.resolve([] as RawRecruiterProfile[]),
+    InterviewInvite.find().sort({ createdAt: -1 }).lean<RawInterviewInvite[]>(),
+    FeedbackNote.find().sort({ createdAt: -1 }).lean<RawFeedbackNote[]>(),
+    AdminMessage.find().sort({ updatedAt: -1 }).lean<RawAdminMessage[]>(),
+    AdminLog.find().sort({ createdAt: -1 }).limit(12).lean<RawAdminLog[]>(),
+    AdminProfile.find().lean(),
+  ]);
 
-  const rawNotes = await FeedbackNote.find()
-    .sort({ createdAt: -1 })
-    .lean<RawFeedbackNote[]>();
-  const candidateProfiles = rawNotes.length
-    ? await CandidateProfile.find({
-        _id: { $in: rawNotes.map((note) => note.candidateId) },
-      })
-        .select({ fullName: 1 })
-        .lean<CandidateNameDocument[]>()
-    : [];
-  const candidateNames = new Map(
-    candidateProfiles.map((candidate) => [
-      candidate._id.toString(),
-      candidate.fullName || 'Candidate',
-    ])
+  const usersById = new Map(
+    allUsers.map((user) => [user._id.toString(), user])
   );
+  const candidatesById = new Map(
+    allCandidateProfiles.map((candidate) => [candidate._id.toString(), candidate])
+  );
+  const candidatesByUserId = new Map(
+    allCandidateProfiles
+      .filter((candidate) => candidate.userId)
+      .map((candidate) => [candidate.userId as string, candidate])
+  );
+  const adminProfilesByUserId = new Map(
+    adminProfiles.map((profile) => [profile.userId, profile])
+  );
+
+  const currentAdmin: AdminProfileItem = {
+    userId: currentUserId,
+    email: currentUser.email || session.user.email || '',
+    fullName: currentProfile.fullName,
+    avatarUrl: currentProfile.avatarUrl || '',
+    jobTitle: currentProfile.jobTitle || 'System Administrator',
+    bio: currentProfile.bio || '',
+  };
+
+  const adminRoster: AdminRosterItem[] = allUsers
+    .filter((user) => user.role === 'admin')
+    .map((user) => {
+      const profile = adminProfilesByUserId.get(user._id.toString());
+      return {
+        userId: user._id.toString(),
+        email: user.email || '',
+        fullName: user.name || profile?.fullName || 'Administrator',
+        avatarUrl: profile?.avatarUrl || user.image || '',
+        jobTitle: profile?.jobTitle || 'System Administrator',
+        status: normalizeStatus(user.status),
+      };
+    });
+
+  const users: ManagedUserRow[] = allUsers
+    .filter((user) => user.role !== 'admin')
+    .map((user) => {
+      const id = user._id.toString();
+      const role = user.role === 'recruiter' ? 'recruiter' : 'candidate';
+      const candidate = candidatesByUserId.get(id);
+      const recruiter = recruiterProfiles.find((profile) => profile.userId === id);
+      return {
+        id,
+        name: user.name || '',
+        email: user.email || '',
+        avatarUrl: user.image || candidate?.avatarUrl || '',
+        role,
+        status: normalizeStatus(user.status),
+        createdAt: serializeCreatedAt(user.createdAt),
+        isPersonalEmail: role === 'recruiter' && isPersonalEmailAddress(user.email || ''),
+        candidateProfileId: candidate?._id.toString() || null,
+        isPublished: candidate?.isPublished !== false,
+        isVerifiedByAdmin: candidate?.isVerifiedByAdmin === true,
+        companyName: recruiter?.companyName || user.companyName || '',
+        recruiterProfileId: recruiter?._id.toString(),
+        isRecruiterVerified: Boolean(recruiter?.isVerifiedByAdmin),
+      };
+    });
+
+  const invitations: AdminInvitationOverviewItem[] = rawInvitations.map((invite) => {
+    const candidate = candidatesById.get(invite.candidateId.toString());
+    const candidateUser = candidate?.userId
+      ? usersById.get(candidate.userId)
+      : undefined;
+    const recruiterUser =
+      (invite.recruiterId ? usersById.get(invite.recruiterId) : undefined) ||
+      allUsers.find(
+        (user) =>
+          user.name?.trim().toLowerCase() === invite.recruiterName?.trim().toLowerCase()
+      );
+    return {
+      id: invite._id.toString(),
+      recruiterName: recruiterUser?.name || invite.recruiterName || 'Recruiter',
+      recruiterEmail: recruiterUser?.email || '',
+      companyName: invite.companyName || '',
+      candidateName: candidate?.fullName || 'Candidate unavailable',
+      candidateEmail: candidateUser?.email || '',
+      jobTitle: invite.jobRole || 'Software Engineer',
+      status: invite.status || 'pending',
+      hiddenForCandidate: invite.hiddenForCandidate === true,
+      createdAt: serializeCreatedAt(invite.createdAt),
+    };
+  });
+
   const comments: AdminFeedbackRow[] = rawNotes.map((note) => ({
     id: note._id.toString(),
-    candidateName: candidateNames.get(note.candidateId.toString()) || 'Candidate unavailable',
+    candidateName:
+      candidatesById.get(note.candidateId.toString())?.fullName ||
+      'Candidate unavailable',
     recruiterName: note.recruiterName || '',
     companyName: note.companyName || '',
     comment: note.comment || '',
@@ -132,10 +344,6 @@ export async function getAdminDashboardData(): Promise<{
     isFlagged: Boolean(note.isFlagged),
   }));
 
-  const rawActivities = await AdminLog.find()
-    .sort({ createdAt: -1 })
-    .limit(10)
-    .lean<RawAdminLog[]>();
   const activities: AdminActivityRow[] = rawActivities.map((activity) => ({
     id: activity._id.toString(),
     adminName: activity.adminName || 'Admin',
@@ -143,7 +351,203 @@ export async function getAdminDashboardData(): Promise<{
     createdAt: serializeCreatedAt(activity.createdAt),
   }));
 
-  return { users, comments, activities };
+  return {
+    currentAdmin,
+    adminRoster,
+    users,
+    invitations,
+    comments,
+    messageThreads: rawThreads.map(serializeMessageThread),
+    activities,
+  };
+}
+
+export async function updateAdminProfile(payload: {
+  fullName: string;
+  avatarUrl: string;
+  jobTitle: string;
+  bio: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const session = await requireAdminSession();
+  const fullName = payload.fullName.trim();
+  const jobTitle = payload.jobTitle.trim();
+  const bio = payload.bio.trim();
+  const avatarUrl = payload.avatarUrl.trim();
+  if (!fullName || fullName.length > 120 || !jobTitle || jobTitle.length > 120 || bio.length > 2000) {
+    return { success: false, error: 'Enter valid profile details.' };
+  }
+  if (
+    avatarUrl.length > 200_000 ||
+    (avatarUrl.startsWith('data:') &&
+      (!/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(avatarUrl) ||
+        Buffer.byteLength(avatarUrl, 'utf8') > 140_000))
+  ) {
+    return { success: false, error: 'Choose a supported image smaller than 100 KB.' };
+  }
+  if (avatarUrl && !avatarUrl.startsWith('data:')) {
+    try {
+      const avatarUrlObject = new URL(avatarUrl);
+      if (avatarUrlObject.protocol !== 'https:' && avatarUrlObject.protocol !== 'http:') {
+        return { success: false, error: 'Profile image URLs must use HTTP or HTTPS.' };
+      }
+    } catch {
+      return { success: false, error: 'Enter a valid profile image URL.' };
+    }
+  }
+
+  await connectDB();
+  await AdminProfile.findOneAndUpdate(
+    { userId: session.user.id },
+    {
+      $set: { fullName, avatarUrl, jobTitle, bio },
+      $setOnInsert: { userId: session.user.id },
+    },
+    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
+  );
+  await auth.api.updateUser({
+    headers: await headers(),
+    body: { name: fullName, image: avatarUrl },
+  });
+  await logActivity(session, `Updated administrator profile for ${fullName}.`);
+  revalidatePath('/admin');
+  revalidatePath('/');
+  return { success: true };
+}
+
+function hashAdminOtp(email: string, otp: string): string {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret) throw new Error('BETTER_AUTH_SECRET is required for administrator OTP verification.');
+  return createHash('sha256').update(`${secret}:${email}:${otp}`).digest('hex');
+}
+
+export async function requestNewAdminOtp(
+  nameInput: string,
+  emailInput: string
+): Promise<{ success: boolean; error?: string }> {
+  const session = await requireAdminSession();
+  const name = nameInput.trim();
+  const email = emailInput.trim().toLowerCase();
+  if (name.length < 2 || name.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { success: false, error: 'Enter a valid name and email address.' };
+  }
+
+  await connectDB();
+  const userCollection = getUserCollection();
+  const existingUser = await userCollection.findOne({ email });
+  if (existingUser?.role === 'admin') {
+    return { success: false, error: 'This email is already an administrator.' };
+  }
+
+  const now = new Date();
+  const previousRequest = await AdminOtpRequest.findOne({
+    email,
+    requestedByUserId: session.user.id,
+    createdAt: { $gte: new Date(now.getTime() - 60_000) },
+  }).lean();
+  if (previousRequest) {
+    return { success: false, error: 'Please wait a minute before requesting another code.' };
+  }
+
+  const otp = randomInt(0, 1_000_000).toString().padStart(6, '0');
+  await AdminOtpRequest.deleteMany({
+    email,
+    requestedByUserId: session.user.id,
+  });
+  const otpRequest = await AdminOtpRequest.create({
+    email,
+    name,
+    codeHash: hashAdminOtp(email, otp),
+    requestedByUserId: session.user.id,
+    expiresAt: new Date(now.getTime() + 10 * 60_000),
+  });
+
+  try {
+    await sendOtpEmail({ to: email, otp, type: 'admin-onboarding' });
+  } catch (error) {
+    await AdminOtpRequest.deleteOne({ _id: otpRequest._id });
+    throw error;
+  }
+
+  await logActivity(session, `Requested administrator onboarding verification for ${email}.`);
+  return { success: true };
+}
+
+export async function verifyAndCreateAdmin(
+  emailInput: string,
+  otpInput: string
+): Promise<{ success: boolean; error?: string }> {
+  const session = await requireAdminSession();
+  const email = emailInput.trim().toLowerCase();
+  const otp = otpInput.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(otp)) {
+    return { success: false, error: 'Enter a valid email address and 6-digit code.' };
+  }
+
+  await connectDB();
+  const otpRequest = await AdminOtpRequest.findOne({
+    email,
+    requestedByUserId: session.user.id,
+    expiresAt: { $gt: new Date() },
+  }).lean();
+  if (!otpRequest) {
+    return { success: false, error: 'The verification code expired. Request a new code.' };
+  }
+  const submittedHash = Buffer.from(hashAdminOtp(email, otp), 'hex');
+  const storedHash = Buffer.from(otpRequest.codeHash, 'hex');
+  if (
+    submittedHash.length !== storedHash.length ||
+    !timingSafeEqual(submittedHash, storedHash)
+  ) {
+    return { success: false, error: 'The verification code is incorrect.' };
+  }
+
+  const consumed = await AdminOtpRequest.deleteOne({
+    _id: otpRequest._id,
+    codeHash: otpRequest.codeHash,
+  });
+  if (consumed.deletedCount !== 1) {
+    return { success: false, error: 'This verification code has already been used.' };
+  }
+
+  const userCollection = getUserCollection();
+  const existingUser = await userCollection.findOne({ email });
+  const now = new Date();
+  let userId: string;
+  if (existingUser) {
+    userId = existingUser._id.toString();
+    await userCollection.updateOne(
+      { _id: existingUser._id },
+      { $set: { role: 'admin', status: 'active', updatedAt: now } }
+    );
+  } else {
+    const inserted = await userCollection.insertOne({
+      name: otpRequest.name,
+      email,
+      emailVerified: true,
+      image: '',
+      role: 'admin',
+      companyName: '',
+      status: 'active',
+      createdAt: now,
+      updatedAt: now,
+    });
+    userId = inserted.insertedId.toString();
+  }
+
+  await AdminProfile.findOneAndUpdate(
+    { userId },
+    {
+      $setOnInsert: {
+        userId,
+        fullName: existingUser?.name || otpRequest.name,
+        avatarUrl: existingUser?.image || '',
+      },
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+  await logActivity(session, `Added ${email} as a platform administrator.`);
+  revalidatePath('/admin');
+  return { success: true };
 }
 
 export async function updateUserAccountStatus(
@@ -158,38 +562,41 @@ export async function updateUserAccountStatus(
   ) {
     return { success: false, error: 'Invalid account status.' };
   }
-  if (!mongoose.Types.ObjectId.isValid(userId)) {
+  if (!Types.ObjectId.isValid(userId)) {
     return { success: false, error: 'Account not found.' };
   }
 
   await connectDB();
   const userCollection = getUserCollection();
-  const objectId = new mongoose.Types.ObjectId(userId);
-  const user = await userCollection.findOne({
-    _id: objectId,
-    role: { $ne: 'admin' },
-  });
-  if (!user) {
-    return { success: false, error: 'Account not found.' };
+  const objectId = new Types.ObjectId(userId);
+  const user = await userCollection.findOne({ _id: objectId });
+  if (!user) return { success: false, error: 'Account not found.' };
+  if (user._id.toString() === session.user.id && nextStatus !== 'active') {
+    return { success: false, error: 'You cannot suspend or disable your own administrator account.' };
+  }
+  if (user.status === nextStatus) return { success: true };
+
+  if (user.role === 'admin' && user.status === 'active' && nextStatus !== 'active') {
+    const activeAdminCount = await userCollection.countDocuments({
+      role: 'admin',
+      status: 'active',
+    });
+    if (activeAdminCount <= 1) {
+      return { success: false, error: 'Cannot suspend the last active administrator.' };
+    }
   }
 
   const result = await userCollection.updateOne(
-    { _id: objectId, role: { $ne: 'admin' } },
-    { $set: { status: nextStatus } }
+    { _id: objectId },
+    { $set: { status: nextStatus, updatedAt: new Date() } }
   );
-  if (result.matchedCount === 0) {
-    return { success: false, error: 'Account not found.' };
-  }
+  if (result.matchedCount === 0) return { success: false, error: 'Account not found.' };
 
-  const statusDescription =
-    nextStatus === 'active' ? 'Approved / Activated' : 'Suspended';
-  await AdminLog.create({
-    adminName: session.user.name || session.user.email,
-    description: `${statusDescription} account for ${user.name || user.email || 'Unknown user'}`,
-  });
-
-  revalidatePath('/admin');
-  revalidatePath('/');
+  await logActivity(
+    session,
+    `${nextStatus === 'active' ? 'Activated' : nextStatus === 'suspended' ? 'Suspended' : 'Set pending approval for'} account ${user.name || user.email || userId}.`
+  );
+  revalidateAdminAndPublic();
   return { success: true };
 }
 
@@ -205,49 +612,390 @@ export async function updateUserRole(
   ) {
     return { success: false, error: 'Invalid account role.' };
   }
-  if (!mongoose.Types.ObjectId.isValid(targetUserId)) {
+  if (!Types.ObjectId.isValid(targetUserId)) {
     return { success: false, error: 'Account not found.' };
   }
 
   await connectDB();
   const userCollection = getUserCollection();
-  const objectId = new mongoose.Types.ObjectId(targetUserId);
+  const objectId = new Types.ObjectId(targetUserId);
   const user = await userCollection.findOne({ _id: objectId });
-  if (!user) {
-    return { success: false, error: 'Account not found.' };
+  if (!user) return { success: false, error: 'Account not found.' };
+  if (nextRole === 'admin' && user.role !== 'admin') {
+    return {
+      success: false,
+      error: 'Use OTP-verified administrator onboarding to add an admin.',
+    };
   }
-  if (user.role === nextRole) {
-    return { success: true };
+  if (user._id.toString() === session.user.id && nextRole !== 'admin') {
+    return { success: false, error: 'You cannot remove your own administrator access.' };
   }
-
-  if (user.role === 'admin' && nextRole !== 'admin') {
+  if (user.role === nextRole) return { success: true };
+  if (
+    user.role === 'admin' &&
+    user.status === 'active' &&
+    nextRole !== 'admin'
+  ) {
     const activeAdminCount = await userCollection.countDocuments({
       role: 'admin',
       status: 'active',
     });
     if (activeAdminCount <= 1) {
-      return {
-        success: false,
-        error: 'Cannot demote the last active administrator.',
-      };
+      return { success: false, error: 'Cannot demote the last active administrator.' };
     }
   }
 
-  const result = await userCollection.updateOne(
+  await userCollection.updateOne(
     { _id: objectId },
-    { $set: { role: nextRole } }
+    {
+      $set: {
+        role: nextRole,
+        ...(nextRole === 'admin' ? { status: 'active' } : {}),
+        updatedAt: new Date(),
+      },
+    }
   );
-  if (result.matchedCount === 0) {
-    return { success: false, error: 'Account not found.' };
+  if (nextRole === 'admin') {
+    await AdminProfile.findOneAndUpdate(
+      { userId: targetUserId },
+      {
+        $setOnInsert: {
+          userId: targetUserId,
+          fullName: user.name || 'Administrator',
+          avatarUrl: user.image || '',
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
   }
 
-  await AdminLog.create({
-    adminName: session.user.name || session.user.email,
-    description: `Changed role for ${user.name || user.email || 'Unknown user'} from ${user.role || 'candidate'} to ${nextRole}`,
-  });
+  await logActivity(
+    session,
+    `Changed ${user.name || user.email || 'member'} from ${user.role || 'candidate'} to ${nextRole}.`
+  );
+  revalidateAdminAndPublic();
+  return { success: true };
+}
 
+export async function toggleCandidateProfileVisibility(
+  profileId: string,
+  isPublished: boolean
+): Promise<{ success: boolean; error?: string }> {
+  const session = await requireAdminSession();
+  if (!Types.ObjectId.isValid(profileId)) {
+    return { success: false, error: 'Candidate profile not found.' };
+  }
+  await connectDB();
+  const profile = await CandidateProfile.findByIdAndUpdate(
+    profileId,
+    { $set: { isPublished } },
+    { new: true }
+  ).select('fullName');
+  if (!profile) return { success: false, error: 'Candidate profile not found.' };
+  await logActivity(
+    session,
+    `${isPublished ? 'Published' : 'Unlisted'} candidate profile for ${profile.fullName}.`
+  );
+  revalidateAdminAndPublic();
+  return { success: true };
+}
+
+export async function toggleCandidateAdminVerified(
+  profileId: string,
+  isVerifiedByAdmin: boolean
+): Promise<{ success: boolean; error?: string }> {
+  const session = await requireAdminSession();
+  if (!Types.ObjectId.isValid(profileId)) {
+    return { success: false, error: 'Candidate profile not found.' };
+  }
+  await connectDB();
+  const profile = await CandidateProfile.findByIdAndUpdate(
+    profileId,
+    { $set: { isVerifiedByAdmin } },
+    { new: true }
+  ).select('fullName');
+  if (!profile) return { success: false, error: 'Candidate profile not found.' };
+  await logActivity(
+    session,
+    `${isVerifiedByAdmin ? 'Verified' : 'Removed verification from'} candidate ${profile.fullName}.`
+  );
+  revalidateAdminAndPublic();
+  return { success: true };
+}
+
+export async function toggleRecruiterAdminVerified(
+  userId: string
+): Promise<{ success: boolean; error?: string; isVerifiedByAdmin?: boolean }> {
+  const session = await requireAdminSession();
+  if (!Types.ObjectId.isValid(userId)) {
+    return { success: false, error: 'Recruiter account not found.' };
+  }
+
+  await connectDB();
+  const user = await getUserCollection().findOne({
+    _id: new Types.ObjectId(userId),
+    role: 'recruiter',
+  });
+  if (!user) return { success: false, error: 'Recruiter account not found.' };
+
+  const existingProfile = await RecruiterProfile.findOne({ userId }).lean();
+  let isVerifiedByAdmin: boolean;
+  if (existingProfile) {
+    isVerifiedByAdmin = !Boolean(existingProfile.isVerifiedByAdmin);
+    await RecruiterProfile.updateOne(
+      { _id: existingProfile._id },
+      { $set: { isVerifiedByAdmin } }
+    );
+  } else {
+    const starterProfile = await RecruiterProfile.findOneAndUpdate(
+      { userId },
+      {
+        $setOnInsert: {
+          userId,
+          fullName: user.name?.trim() || 'Recruiter',
+          companyName: user.companyName?.trim() || 'Independent Recruiter',
+          isVerifiedByAdmin: true,
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    ).lean();
+    if (!starterProfile) {
+      throw new Error('Unable to create the recruiter profile.');
+    }
+    isVerifiedByAdmin = Boolean(starterProfile.isVerifiedByAdmin);
+  }
+
+  const recruiterName = user.name?.trim() || user.email || 'Recruiter';
+  await logActivity(
+    session,
+    `${isVerifiedByAdmin ? 'Verified' : 'Removed verification from'} recruiter ${recruiterName}.`
+  );
   revalidatePath('/admin');
   revalidatePath('/');
+  revalidatePath('/recruiter');
+  return { success: true, isVerifiedByAdmin };
+}
+
+export async function adminDeleteUserAccount(
+  userId: string
+): Promise<{ success: boolean; error?: string }> {
+  const session = await requireAdminSession();
+  if (!Types.ObjectId.isValid(userId)) {
+    return { success: false, error: 'Account not found.' };
+  }
+  if (userId === session.user.id) {
+    return { success: false, error: 'You cannot delete your own administrator account.' };
+  }
+
+  await connectDB();
+  const userCollection = getUserCollection();
+  const objectId = new Types.ObjectId(userId);
+  const user = await userCollection.findOne({ _id: objectId });
+  if (!user) return { success: false, error: 'Account not found.' };
+  if (user.role === 'admin' && user.status === 'active') {
+    const activeAdminCount = await userCollection.countDocuments({
+      role: 'admin',
+      status: 'active',
+    });
+    if (activeAdminCount <= 1) {
+      return { success: false, error: 'Cannot delete the last active administrator.' };
+    }
+  }
+
+  await logActivity(session, `Deleted account ${user.name || user.email || userId}.`);
+  await userCollection.deleteOne({ _id: objectId });
+  await Promise.all([
+    CandidateProfile.deleteOne({ userId }),
+    RecruiterProfile.deleteOne({ userId }),
+    AdminProfile.deleteOne({ userId }),
+    AdminMessage.deleteMany({ userId }),
+  ]);
+  revalidateAdminAndPublic();
+  revalidatePath('/candidate');
+  revalidatePath('/recruiter');
+  return { success: true };
+}
+
+export async function adminDeleteInvitationBothSides(
+  inviteId: string
+): Promise<{ success: boolean; error?: string }> {
+  const session = await requireAdminSession();
+  if (!Types.ObjectId.isValid(inviteId)) {
+    return { success: false, error: 'Invitation not found.' };
+  }
+  await connectDB();
+  const invitation = await InterviewInvite.findByIdAndDelete(inviteId)
+    .select('candidateId recruiterName jobRole')
+    .lean<{ candidateId: Types.ObjectId; recruiterName?: string; jobRole?: string }>();
+  if (!invitation) return { success: false, error: 'Invitation not found.' };
+
+  await CandidateProfile.updateOne(
+    { _id: invitation.candidateId, invitationsCount: { $gt: 0 } },
+    { $inc: { invitationsCount: -1 } }
+  );
+  await logActivity(
+    session,
+    `Removed ${invitation.jobRole || 'interview'} invitation from ${invitation.recruiterName || 'Recruiter'}.`
+  );
+  revalidatePath('/admin');
+  revalidatePath('/');
+  revalidatePath('/candidate');
+  revalidatePath('/candidate/invitations');
+  revalidatePath('/recruiter/invitations');
+  revalidatePath('/recruiter/pipeline');
+  return { success: true };
+}
+
+export async function sendAdminMessageToUser(input: {
+  userId: string;
+  subject: string;
+  reason: string;
+  message: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const session = await requireAdminSession();
+  const subject = input.subject.trim();
+  const reason = input.reason.trim() || 'Platform Notice';
+  const message = input.message.trim();
+  if (!Types.ObjectId.isValid(input.userId)) {
+    return { success: false, error: 'Recipient account not found.' };
+  }
+  if (
+    !subject ||
+    subject.length > 160 ||
+    reason.length > 80 ||
+    !message ||
+    message.length > 4000
+  ) {
+    return { success: false, error: 'Enter a subject and a message of up to 4,000 characters.' };
+  }
+  await connectDB();
+  const recipient = await getUserCollection().findOne({
+    _id: new Types.ObjectId(input.userId),
+    role: { $in: ['candidate', 'recruiter'] },
+  });
+  if (!recipient) return { success: false, error: 'Candidate or recruiter account not found.' };
+
+  const userRole = recipient.role === 'recruiter' ? 'recruiter' : 'candidate';
+  await AdminMessage.create({
+    userId: recipient._id.toString(),
+    userName: recipient.name || 'Member',
+    userEmail: recipient.email || '',
+    userRole,
+    subject,
+    reason,
+    isReadByUser: false,
+    isReadByAdmin: true,
+    replies: [
+      {
+        senderRole: 'admin',
+        senderName: getActorName(session),
+        message,
+      },
+    ],
+  });
+  await logActivity(session, `Sent a ${reason.toLowerCase()} message to ${recipient.email || recipient.name}.`);
+  revalidatePath('/admin');
+  revalidatePath('/candidate');
+  revalidatePath('/recruiter');
+  revalidatePath(`/${userRole}/support`);
+  return { success: true };
+}
+
+export async function replyToAdminMessage(
+  threadId: string,
+  messageInput: string
+): Promise<{ success: boolean; error?: string }> {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+  if (!session?.user?.id) {
+    return { success: false, error: 'Sign in to reply to this support thread.' };
+  }
+  const role = (session.user as { role?: string }).role;
+  const message = messageInput.trim();
+  if (!Types.ObjectId.isValid(threadId) || !message || message.length > 4000) {
+    return { success: false, error: 'Enter a valid reply of up to 4,000 characters.' };
+  }
+  if (role !== 'admin' && role !== 'candidate' && role !== 'recruiter') {
+    return { success: false, error: 'You are not allowed to reply to support threads.' };
+  }
+
+  await connectDB();
+  const thread = await AdminMessage.findById(threadId).lean<RawAdminMessage | null>();
+  if (!thread) return { success: false, error: 'Support thread not found.' };
+  const isAdmin = role === 'admin';
+  if (
+    !isAdmin &&
+    (thread.userId !== session.user.id || thread.userRole !== role)
+  ) {
+    return { success: false, error: 'You are not allowed to reply to this support thread.' };
+  }
+
+  await AdminMessage.updateOne(
+    { _id: new Types.ObjectId(threadId) },
+    {
+      $push: {
+        replies: {
+          senderRole: role,
+          senderName: session.user.name || session.user.email || 'Member',
+          message,
+          createdAt: new Date(),
+        },
+      },
+      $set: isAdmin
+        ? { isReadByUser: false, isReadByAdmin: true }
+        : { isReadByAdmin: false, isReadByUser: true },
+    }
+  );
+  await AdminLog.create({
+    adminName: session.user.name || session.user.email || 'Member',
+    description: `${isAdmin ? 'Replied to' : `${thread.userRole} replied to`} support thread "${thread.subject}".`,
+  });
+  revalidatePath('/admin');
+  revalidatePath(`/${thread.userRole}`);
+  revalidatePath(`/${thread.userRole}/support`);
+  return { success: true };
+}
+
+export async function markAdminMessagesRead(
+  role: 'admin' | 'user',
+  threadId?: string
+): Promise<{ success: boolean; error?: string }> {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+  const sessionRole = (session?.user as { role?: string } | undefined)?.role;
+  if (!session?.user?.id) {
+    return { success: false, error: 'Sign in to view support messages.' };
+  }
+  if (
+    (role === 'admin' && sessionRole !== 'admin') ||
+    (role === 'user' && sessionRole !== 'candidate' && sessionRole !== 'recruiter')
+  ) {
+    return { success: false, error: 'You are not allowed to mark these messages as read.' };
+  }
+  if (threadId && !Types.ObjectId.isValid(threadId)) {
+    return { success: false, error: 'Support thread not found.' };
+  }
+
+  await connectDB();
+  const filter: Record<string, unknown> = role === 'admin'
+    ? { isReadByAdmin: false }
+    : { userId: session.user.id, isReadByUser: false };
+  if (threadId) filter._id = new Types.ObjectId(threadId);
+
+  const result = await AdminMessage.updateMany(filter, {
+    $set: role === 'admin' ? { isReadByAdmin: true } : { isReadByUser: true },
+  });
+  if (result.modifiedCount > 0) {
+    await AdminLog.create({
+      adminName: getActorName(session),
+      description: `${role === 'admin' ? 'Viewed' : 'Member viewed'} ${result.modifiedCount} support message${result.modifiedCount === 1 ? '' : 's'}.`,
+    });
+  }
+  revalidatePath('/admin');
+  revalidatePath('/candidate');
+  revalidatePath('/recruiter');
   return { success: true };
 }
 
@@ -255,25 +1003,23 @@ export async function adminDeleteFeedbackNote(
   feedbackId: string
 ): Promise<{ success: boolean; error?: string }> {
   const session = await requireAdminSession();
-  if (!mongoose.Types.ObjectId.isValid(feedbackId)) {
+  if (!Types.ObjectId.isValid(feedbackId)) {
     return { success: false, error: 'Feedback note not found.' };
   }
 
   await connectDB();
-  const note = await FeedbackNote.findByIdAndDelete(feedbackId).lean<RawFeedbackNote>();
-  if (!note) {
-    return { success: false, error: 'Feedback note not found.' };
-  }
+  const note = await FeedbackNote.findByIdAndDelete(feedbackId)
+    .lean<RawFeedbackNote | null>();
+  if (!note) return { success: false, error: 'Feedback note not found.' };
 
   await CandidateProfile.updateOne(
     { _id: note.candidateId, feedbackCount: { $gt: 0 } },
     { $inc: { feedbackCount: -1 } }
   );
-  await AdminLog.create({
-    adminName: session.user.name || session.user.email,
-    description: `Removed feedback from ${note.recruiterName || 'Unknown recruiter'}`,
-  });
-
+  await logActivity(
+    session,
+    `Removed feedback from ${note.recruiterName || 'Unknown recruiter'}.`
+  );
   revalidatePath('/admin');
   revalidatePath('/');
   revalidatePath('/candidate');

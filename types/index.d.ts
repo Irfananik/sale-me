@@ -89,6 +89,52 @@ export interface RecruiterProfileData {
   hiringFocus: string[];
 }
 
+export interface AdminProfileItem {
+  userId: string;
+  email: string;
+  fullName: string;
+  avatarUrl: string;
+  jobTitle: string;
+  bio: string;
+}
+
+export interface AdminRosterItem {
+  userId: string;
+  email: string;
+  fullName: string;
+  avatarUrl: string;
+  jobTitle: string;
+  status: AccountStatus;
+}
+
+export interface AdminMessageThreadItem {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userRole: 'candidate' | 'recruiter';
+  subject: string;
+  reason: string;
+  isReadByUser: boolean;
+  isReadByAdmin: boolean;
+  replies: CommunicationReply[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminInvitationOverviewItem {
+  id: string;
+  recruiterName: string;
+  recruiterEmail: string;
+  companyName: string;
+  candidateName: string;
+  candidateEmail: string;
+  jobTitle: string;
+  status: 'pending' | 'accepted' | 'declined';
+  hiddenForCandidate: boolean;
+  createdAt: string;
+}
+
 export interface RecruiterCommunicationCandidate {
   id: string;
   fullName: string;

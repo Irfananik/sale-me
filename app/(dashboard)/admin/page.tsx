@@ -22,13 +22,7 @@ async function LiveAdminConsole() {
   }
 
   const data = await getAdminDashboardData();
-  return (
-    <AdminDashboardClient
-      initialUsers={data.users}
-      initialComments={data.comments}
-      initialActivities={data.activities}
-    />
-  );
+  return <AdminDashboardClient initialData={data} />;
 }
 
 function AdminConsoleSkeleton() {

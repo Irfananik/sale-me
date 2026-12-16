@@ -13,6 +13,7 @@ import {
   GraduationCap,
   Flame,
   CalendarDays,
+  LifeBuoy,
 } from 'lucide-react';
 import { RecruiterRightSidebarStats } from '@/actions/recruiterActions';
 import { authClient } from '@/lib/auth-client';
@@ -31,9 +32,11 @@ interface RecruiterRightSidebarProps {
 export function RecruiterLeftSidebar({
   recruiterProfile,
   counts,
+  supportBadgeCount = 0,
 }: {
   recruiterProfile?: RecruiterProfileData | null;
   counts?: RecruiterLeftSidebarCounts;
+  supportBadgeCount?: number;
 }) {
   const pathname = usePathname();
   const { data: session, isPending } = authClient.useSession();
@@ -171,7 +174,18 @@ export function RecruiterLeftSidebar({
               icon: CalendarDays,
               badgeCount: badges.interviewRepliesCount,
             },
-          ].map(({ href, label, icon: Icon, badgeCount }) => {
+            {
+              href: '/recruiter/support',
+              label: 'Platform Support',
+              icon: LifeBuoy,
+              badgeCount: supportBadgeCount,
+            },
+          ]
+            .filter(
+              ({ href }) =>
+                href !== '/recruiter/support' || user?.role === 'recruiter'
+            )
+            .map(({ href, label, icon: Icon, badgeCount }) => {
             const isActive =
               href === '/'
                 ? pathname === '/'
@@ -197,7 +211,7 @@ export function RecruiterLeftSidebar({
                 )}
               </Link>
             );
-          })}
+            })}
         </nav>
       </div>
     </aside>

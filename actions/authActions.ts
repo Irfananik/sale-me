@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { ObjectId, type Document as MongoDocument } from 'mongodb';
 import type { UserRole } from '@/types';
 import { adminEmails, auth, client } from '@/lib/auth';
+import { isPersonalEmailAddress } from '@/lib/emailDomains';
 
 type LoginUserStatus =
   | { status: 'eligible'; role: UserRole }
@@ -14,6 +15,7 @@ interface AuthDatabaseUser extends MongoDocument {
   email: string;
   role?: string;
   status?: string;
+  profileSetupPending?: boolean;
 }
 
 function isUserRole(role: unknown): role is UserRole {
@@ -136,14 +138,18 @@ export async function completePasswordlessRegistration(input: {
         _id: new ObjectId(session.user.id),
         email: session.user.email.toLowerCase(),
         role: { $ne: 'admin' },
-        status: 'pending_profile',
+        profileSetupPending: true,
       },
       {
         $set: {
           name,
           role: input.role,
           companyName: input.role === 'recruiter' ? companyName : '',
-          status: 'active',
+          status:
+            input.role === 'recruiter' && isPersonalEmailAddress(session.user.email)
+              ? 'pending_approval'
+              : 'active',
+          profileSetupPending: false,
         },
       }
     );

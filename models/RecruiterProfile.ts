@@ -10,6 +10,7 @@ export interface IRecruiterProfile extends Document {
   location: string;
   bio: string;
   hiringFocus: string[];
+  isVerifiedByAdmin: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -25,6 +26,7 @@ const RecruiterProfileSchema = new Schema<IRecruiterProfile>(
     location: { type: String, default: 'Kyoto, Japan' },
     bio: { type: String, default: '' },
     hiringFocus: { type: [String], default: [] },
+    isVerifiedByAdmin: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

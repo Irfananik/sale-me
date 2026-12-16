@@ -4,7 +4,8 @@ export type OtpEmailType =
   | 'email-verification'
   | 'sign-in'
   | 'forget-password'
-  | 'change-email';
+  | 'change-email'
+  | 'admin-onboarding';
 
 const emailDetails: Record<OtpEmailType, { subject: string; purpose: string }> = {
   'email-verification': {
@@ -22,6 +23,10 @@ const emailDetails: Record<OtpEmailType, { subject: string; purpose: string }> =
   'change-email': {
     subject: 'Confirm your sale-me email change',
     purpose: 'Use this code to confirm your email address change.',
+  },
+  'admin-onboarding': {
+    subject: 'Verify your sale-me administrator invitation',
+    purpose: 'Use this code to verify the new administrator invitation.',
   },
 };
 

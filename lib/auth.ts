@@ -5,6 +5,7 @@ import { MongoClient, ObjectId, type Document as MongoDocument } from 'mongodb';
 import { CandidateProfile } from '@/models/CandidateProfile';
 import { connectDB } from '@/lib/db';
 import { sendOtpEmail } from '@/lib/mailer';
+import { isPersonalEmailAddress } from '@/lib/emailDomains';
 
 const mongoUri = process.env.MONGODB_URI;
 export const adminEmails = (process.env.ADMIN_EMAILS || '')
@@ -57,6 +58,12 @@ export const auth = betterAuth({
         defaultValue: 'active',
         input: false,
       },
+      profileSetupPending: {
+        type: 'boolean',
+        required: false,
+        defaultValue: false,
+        input: false,
+      },
     },
   },
   databaseHooks: {
@@ -74,9 +81,10 @@ export const auth = betterAuth({
                   : 'candidate',
               status: isAllowlistedAdmin
                 ? 'active'
-                : user.name
-                  ? 'pending_profile'
+                : user.role === 'recruiter' && isPersonalEmailAddress(user.email)
+                  ? 'pending_approval'
                   : 'active',
+              profileSetupPending: !isAllowlistedAdmin && Boolean(user.name),
             },
           };
         },

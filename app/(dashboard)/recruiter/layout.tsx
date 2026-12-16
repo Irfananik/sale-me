@@ -11,6 +11,7 @@ import {
   RecruiterRightSidebar,
 } from '@/components/shared/RecruiterSidebars';
 import { getCurrentAccountAccessStatus } from '@/lib/accountStatus';
+import { getUnreadAdminMessagesCount } from '@/actions/supportActions';
 
 async function RecruiterShell({ children }: { children: ReactNode }) {
   await connection();
@@ -28,16 +29,21 @@ async function RecruiterShell({ children }: { children: ReactNode }) {
     redirect('/login');
   }
 
-  const [rightStats, leftCounts] = await Promise.all([
+  const [rightStats, leftCounts, supportBadgeCount] = await Promise.all([
     getRecruiterRightSidebarStats(),
     getRecruiterLeftSidebarCounts(),
+    getUnreadAdminMessagesCount(),
   ]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <div className="lg:col-span-3">
-          <RecruiterLeftSidebar recruiterProfile={recruiterProfile} counts={leftCounts} />
+          <RecruiterLeftSidebar
+            recruiterProfile={recruiterProfile}
+            counts={leftCounts}
+            supportBadgeCount={supportBadgeCount}
+          />
         </div>
         <main className="space-y-6 lg:col-span-6">{children}</main>
         <div className="lg:col-span-3">

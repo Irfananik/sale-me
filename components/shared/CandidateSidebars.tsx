@@ -12,6 +12,7 @@ import {
   AlertCircle,
   TrendingUp,
   Sparkles,
+  LifeBuoy,
 } from 'lucide-react';
 import { CandidateProfileData } from '@/types';
 import { CandidateRightSidebarStats } from '@/actions/candidateActions';
@@ -20,6 +21,7 @@ interface CandidateLeftSidebarProps {
   candidate?: CandidateProfileData | null;
   feedbackBadgeCount?: number;
   invitationsBadgeCount?: number;
+  supportBadgeCount?: number;
 }
 
 interface CandidateRightSidebarProps {
@@ -43,6 +45,7 @@ export function CandidateLeftSidebar({
   candidate,
   feedbackBadgeCount = 0,
   invitationsBadgeCount = 0,
+  supportBadgeCount = 0,
 }: CandidateLeftSidebarProps) {
   const pathname = usePathname();
 
@@ -81,6 +84,12 @@ export function CandidateLeftSidebar({
       label: 'Invitations',
       icon: CalendarCheck,
       badgeCount: invitationsBadgeCount,
+    },
+    {
+      href: '/candidate/support',
+      label: 'Platform Support',
+      icon: LifeBuoy,
+      badgeCount: supportBadgeCount,
     },
   ];
 

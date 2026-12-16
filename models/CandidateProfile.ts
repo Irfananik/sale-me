@@ -39,6 +39,8 @@ export interface ICandidateProfile extends Document {
   profileViewsCount: number;
   feedbackCount: number;
   invitationsCount: number;
+  isPublished: boolean;
+  isVerifiedByAdmin: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -87,6 +89,8 @@ const CandidateProfileSchema = new Schema<ICandidateProfile>(
     profileViewsCount: { type: Number, default: 0 },
     feedbackCount: { type: Number, default: 0 },
     invitationsCount: { type: Number, default: 0 },
+    isPublished: { type: Boolean, default: true },
+    isVerifiedByAdmin: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

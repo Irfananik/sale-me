@@ -1,12 +1,27 @@
-import type { AccountStatus, UserRole } from '@/types';
+import type {
+  AccountStatus,
+  AdminInvitationOverviewItem,
+  AdminMessageThreadItem,
+  AdminProfileItem,
+  AdminRosterItem,
+  UserRole,
+} from '@/types';
 
 export interface ManagedUserRow {
   id: string;
   name: string;
   email: string;
+  avatarUrl: string;
   role: UserRole;
   status: AccountStatus;
   createdAt: string;
+  isPersonalEmail: boolean;
+  candidateProfileId: string | null;
+  isPublished: boolean;
+  isVerifiedByAdmin: boolean;
+  companyName: string;
+  recruiterProfileId?: string;
+  isRecruiterVerified?: boolean;
 }
 
 export interface AdminFeedbackRow {
@@ -24,4 +39,14 @@ export interface AdminActivityRow {
   adminName: string;
   description: string;
   createdAt: string;
+}
+
+export interface AdminDashboardData {
+  currentAdmin: AdminProfileItem;
+  adminRoster: AdminRosterItem[];
+  users: ManagedUserRow[];
+  invitations: AdminInvitationOverviewItem[];
+  comments: AdminFeedbackRow[];
+  messageThreads: AdminMessageThreadItem[];
+  activities: AdminActivityRow[];
 }
