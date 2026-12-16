@@ -15,6 +15,7 @@ export const adminEmails = (process.env.ADMIN_EMAILS || '')
 interface AuthDatabaseUser extends MongoDocument {
   email: string;
   role?: string;
+  status?: string;
 }
 
 if (!mongoUri) {
@@ -36,11 +37,6 @@ export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL,
   secret: process.env.BETTER_AUTH_SECRET,
   database: mongodbAdapter(client.db()),
-  emailAndPassword: {
-    enabled: true,
-    requireEmailVerification: true,
-    minPasswordLength: 8,
-  },
   user: {
     additionalFields: {
       role: {
@@ -54,6 +50,12 @@ export const auth = betterAuth({
         required: false,
         defaultValue: '',
         input: true,
+      },
+      status: {
+        type: 'string',
+        required: false,
+        defaultValue: 'active',
+        input: false,
       },
     },
   },
@@ -70,12 +72,16 @@ export const auth = betterAuth({
                 : user.role === 'recruiter'
                   ? 'recruiter'
                   : 'candidate',
-              ...(isAllowlistedAdmin ? { status: 'active' } : {}),
+              status: isAllowlistedAdmin
+                ? 'active'
+                : user.name
+                  ? 'pending_profile'
+                  : 'active',
             },
           };
         },
         after: async (user) => {
-          if (user.role !== 'candidate') return;
+          if (user.role !== 'candidate' || user.status === 'pending_profile') return;
 
           await connectDB();
           const existingProfile = await CandidateProfile.exists({ userId: user.id });
@@ -138,7 +144,7 @@ export const auth = betterAuth({
       expiresIn: 600,
       allowedAttempts: 5,
       storeOTP: 'hashed',
-      disableSignUp: true,
+      disableSignUp: false,
       sendVerificationOnSignUp: true,
       sendVerificationOTP: async ({ email, otp, type }) => {
         await sendOtpEmail({ to: email, otp, type });

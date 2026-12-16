@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { LogIn, Mail, ShieldCheck } from 'lucide-react';
-import { checkLoginEmailEligibility } from '@/actions/authActions';
+import { checkLoginUserStatus } from '@/actions/authActions';
 import { authClient } from '@/lib/auth-client';
 import type { UserRole } from '@/types';
 
@@ -28,12 +28,10 @@ export default function LoginPage() {
 
     try {
       const normalizedEmail = email.trim().toLowerCase();
-      const eligibility = await checkLoginEmailEligibility(normalizedEmail);
-      if (!eligibility.eligible) {
-        setErrorMessage(eligibility.error);
-        setShowRegisterLink(
-          eligibility.error.startsWith('No account exists')
-        );
+      const userStatus = await checkLoginUserStatus(normalizedEmail);
+      if (userStatus.status !== 'eligible') {
+        setErrorMessage(userStatus.message);
+        setShowRegisterLink(userStatus.status === 'not-found');
         return;
       }
 
@@ -46,7 +44,7 @@ export default function LoginPage() {
         return;
       }
 
-      setLoginRole(eligibility.role);
+      setLoginRole(userStatus.role);
       setStep('verify-otp');
       setStatusMessage(`A sign-in code was sent to ${normalizedEmail}.`);
     } catch (error) {
@@ -77,11 +75,11 @@ export default function LoginPage() {
       const targetRoute =
         loginRole === 'admin'
           ? '/admin'
-          : loginRole === 'candidate'
-            ? '/candidate'
-            : '/';
-      router.replace(targetRoute);
+          : loginRole === 'recruiter'
+            ? '/recruiter'
+            : '/candidate';
       router.refresh();
+      router.replace(targetRoute);
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -101,12 +99,10 @@ export default function LoginPage() {
 
     try {
       const normalizedEmail = email.trim().toLowerCase();
-      const eligibility = await checkLoginEmailEligibility(normalizedEmail);
-      if (!eligibility.eligible) {
-        setErrorMessage(eligibility.error);
-        setShowRegisterLink(
-          eligibility.error.startsWith('No account exists')
-        );
+      const userStatus = await checkLoginUserStatus(normalizedEmail);
+      if (userStatus.status !== 'eligible') {
+        setErrorMessage(userStatus.message);
+        setShowRegisterLink(userStatus.status === 'not-found');
         return;
       }
 
@@ -119,7 +115,7 @@ export default function LoginPage() {
         return;
       }
 
-      setLoginRole(eligibility.role);
+      setLoginRole(userStatus.role);
       setStatusMessage(`A new sign-in code was sent to ${normalizedEmail}.`);
     } catch (error) {
       setErrorMessage(
@@ -164,8 +160,11 @@ export default function LoginPage() {
         >
           {errorMessage}{' '}
           {showRegisterLink && (
-            <Link href="/register" className="underline">
-              Register as a Candidate or Recruiter.
+            <Link
+              href={`/register?email=${encodeURIComponent(email.trim().toLowerCase())}`}
+              className="ml-1 underline"
+            >
+              Create an account
             </Link>
           )}
         </div>

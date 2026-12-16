@@ -1,30 +1,32 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  UserPlus,
   User,
   Mail,
-  Lock,
   Briefcase,
   GraduationCap,
   ArrowLeft,
   ShieldCheck,
 } from 'lucide-react';
-import { UserRole } from '@/types';
-import { authClient, signIn, signUp } from '@/lib/auth-client';
+import type { UserRole } from '@/types';
+import {
+  checkRegistrationEmailStatus,
+  completePasswordlessRegistration,
+} from '@/actions/authActions';
+import { authClient } from '@/lib/auth-client';
 
-export default function RegisterPage() {
+function RegisterForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [role, setRole] = useState<Exclude<UserRole, 'admin'>>('candidate');
   const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(searchParams.get('email') ?? '');
   const [companyName, setCompanyName] = useState('');
-  const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
-  const [step, setStep] = useState<'register' | 'verify-otp'>('register');
+  const [step, setStep] = useState<'details' | 'verify-otp'>('details');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(false);
@@ -36,23 +38,26 @@ export default function RegisterPage() {
     setIsPending(true);
 
     try {
-      const result = await signUp.email({
-        name: fullName.trim(),
-        email: email.trim(),
-        password,
-        role,
-        companyName: role === 'recruiter' ? companyName.trim() : '',
-      });
+      const normalizedEmail = email.trim().toLowerCase();
+      const registrationStatus = await checkRegistrationEmailStatus(normalizedEmail);
+      if (!registrationStatus.available) {
+        setErrorMessage(registrationStatus.message);
+        return;
+      }
 
+      const result = await authClient.emailOtp.sendVerificationOtp({
+        email: normalizedEmail,
+        type: 'sign-in',
+      });
       if (result.error) {
-        setErrorMessage(result.error.message ?? 'Unable to create your account.');
+        setErrorMessage(result.error.message ?? 'Unable to send a verification code.');
         return;
       }
 
       setStep('verify-otp');
-      setStatusMessage(`A verification code was sent to ${email.trim()}.`);
+      setStatusMessage(`A verification code was sent to ${normalizedEmail}.`);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Unable to create your account.');
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to send a verification code.');
     } finally {
       setIsPending(false);
     }
@@ -65,23 +70,30 @@ export default function RegisterPage() {
     setIsPending(true);
 
     try {
-      const verification = await authClient.emailOtp.verifyEmail({
-        email: email.trim(),
+      const normalizedEmail = email.trim().toLowerCase();
+      const signInResult = await authClient.signIn.emailOtp({
+        email: normalizedEmail,
         otp,
+        name: fullName.trim(),
+        role,
+        companyName: role === 'recruiter' ? companyName.trim() : '',
       });
-
-      if (verification.error) {
-        setErrorMessage(verification.error.message ?? 'The verification code was rejected.');
+      if (signInResult.error) {
+        setErrorMessage(signInResult.error.message ?? 'The verification code was rejected.');
         return;
       }
 
-      const login = await signIn.email({ email: email.trim(), password });
-      if (login.error) {
-        setErrorMessage(login.error.message ?? 'Email verified, but sign-in failed.');
+      const completion = await completePasswordlessRegistration({
+        name: fullName.trim(),
+        role,
+        companyName: role === 'recruiter' ? companyName.trim() : '',
+      });
+      if (!completion.success) {
+        setErrorMessage(completion.message);
         return;
       }
 
-      router.replace(role === 'recruiter' ? '/' : '/candidate/profile');
+      router.replace(role === 'recruiter' ? '/recruiter/profile' : '/candidate/profile');
       router.refresh();
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Unable to verify your email.');
@@ -96,9 +108,10 @@ export default function RegisterPage() {
     setIsPending(true);
 
     try {
+      const normalizedEmail = email.trim().toLowerCase();
       const result = await authClient.emailOtp.sendVerificationOtp({
-        email: email.trim(),
-        type: 'email-verification',
+        email: normalizedEmail,
+        type: 'sign-in',
       });
 
       if (result.error) {
@@ -106,7 +119,7 @@ export default function RegisterPage() {
         return;
       }
 
-      setStatusMessage(`A new verification code was sent to ${email.trim()}.`);
+      setStatusMessage(`A new verification code was sent to ${normalizedEmail}.`);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Unable to resend the code.');
     } finally {
@@ -133,11 +146,6 @@ export default function RegisterPage() {
         {statusMessage && (
           <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
             {statusMessage}
-          </div>
-        )}
-        {errorMessage && (
-          <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
-            {errorMessage}
           </div>
         )}
         {errorMessage && (
@@ -172,7 +180,7 @@ export default function RegisterPage() {
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <ShieldCheck className="h-4 w-4" />
-            {isPending ? 'Verifying...' : 'Verify Email'}
+            {isPending ? 'Verifying...' : 'Verify & Create Account'}
           </button>
         </form>
 
@@ -188,7 +196,7 @@ export default function RegisterPage() {
           <button
             type="button"
             onClick={() => {
-              setStep('register');
+              setStep('details');
               setOtp('');
               setStatusMessage(null);
               setErrorMessage(null);
@@ -221,6 +229,11 @@ export default function RegisterPage() {
       {statusMessage && (
         <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
           {statusMessage}
+        </div>
+      )}
+      {errorMessage && (
+        <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+          {errorMessage}
         </div>
       )}
 
@@ -316,33 +329,13 @@ export default function RegisterPage() {
           </div>
         </div>
 
-        {/* Password */}
-        <div>
-          <label htmlFor="reg-password" className="block text-xs font-semibold text-slate-700">
-            Password *
-          </label>
-          <div className="relative mt-1">
-            <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              id="reg-password"
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
-              className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-            />
-          </div>
-        </div>
-
         <button
           type="submit"
           disabled={isPending}
           className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <UserPlus className="h-4 w-4" />
-          {isPending ? 'Creating account...' : 'Create Account'}
+          <Mail className="h-4 w-4" />
+          {isPending ? 'Sending code...' : 'Send 6-Digit Verification Code'}
         </button>
       </form>
 
@@ -353,5 +346,13 @@ export default function RegisterPage() {
         </Link>
       </p>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense fallback={null}>
+      <RegisterForm />
+    </Suspense>
   );
 }
