@@ -1,12 +1,23 @@
 import { Suspense } from 'react';
 import { connection } from 'next/server';
-import { getUserSupportThreads } from '@/actions/supportActions';
+import {
+  getUserAnnouncementsAndUnreadCount,
+  getUserSupportThreads,
+} from '@/actions/supportActions';
 import SupportInboxClient from '@/components/shared/SupportInboxClient';
 
 async function LiveRecruiterSupportInbox() {
   await connection();
-  const threads = await getUserSupportThreads();
-  return <SupportInboxClient initialThreads={threads} />;
+  const [threads, announcementData] = await Promise.all([
+    getUserSupportThreads(),
+    getUserAnnouncementsAndUnreadCount(),
+  ]);
+  return (
+    <SupportInboxClient
+      initialThreads={threads}
+      initialAnnouncements={announcementData.announcements}
+    />
+  );
 }
 
 export default function RecruiterSupportPage() {

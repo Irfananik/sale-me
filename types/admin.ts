@@ -4,6 +4,7 @@ import type {
   AdminMessageThreadItem,
   AdminProfileItem,
   AdminRosterItem,
+  PlatformAnnouncementItem,
   UserRole,
 } from '@/types';
 
@@ -48,5 +49,6 @@ export interface AdminDashboardData {
   invitations: AdminInvitationOverviewItem[];
   comments: AdminFeedbackRow[];
   messageThreads: AdminMessageThreadItem[];
+  announcements: PlatformAnnouncementItem[];
   activities: AdminActivityRow[];
 }

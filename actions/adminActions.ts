@@ -12,6 +12,7 @@ import type {
   AdminProfileItem,
   AdminRosterItem,
   CommunicationSenderRole,
+  PlatformAnnouncementItem,
 } from '@/types';
 import type {
   AdminActivityRow,
@@ -28,6 +29,7 @@ import { AdminLog } from '@/models/AdminLog';
 import { AdminMessage } from '@/models/AdminMessage';
 import { AdminOtpRequest } from '@/models/AdminOtpRequest';
 import { AdminProfile } from '@/models/AdminProfile';
+import { PlatformAnnouncement } from '@/models/PlatformAnnouncement';
 import { CandidateProfile } from '@/models/CandidateProfile';
 import { FeedbackNote } from '@/models/FeedbackNote';
 import { InterviewInvite } from '@/models/InterviewInvite';
@@ -98,6 +100,8 @@ interface RawAdminMessage {
   userRole: 'candidate' | 'recruiter';
   subject: string;
   reason: string;
+  initiatedBy?: 'admin' | 'user';
+  status?: 'open' | 'resolved';
   isReadByUser: boolean;
   isReadByAdmin: boolean;
   replies: Array<{
@@ -109,6 +113,16 @@ interface RawAdminMessage {
   }>;
   createdAt: Date;
   updatedAt: Date;
+}
+
+interface RawPlatformAnnouncement {
+  _id: Types.ObjectId;
+  title: string;
+  message: string;
+  audience: 'all' | 'candidate' | 'recruiter';
+  severity: 'info' | 'warning' | 'urgent';
+  createdByAdminName: string;
+  createdAt: Date;
 }
 
 async function requireAdminSession(): Promise<AuthSession> {
@@ -160,6 +174,8 @@ function serializeMessageThread(thread: RawAdminMessage): AdminMessageThreadItem
     userRole: thread.userRole,
     subject: thread.subject,
     reason: thread.reason,
+    initiatedBy: thread.initiatedBy || 'admin',
+    status: thread.status || 'open',
     isReadByUser: thread.isReadByUser,
     isReadByAdmin: thread.isReadByAdmin,
     replies: thread.replies.map((reply) => ({
@@ -219,6 +235,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     rawInvitations,
     rawNotes,
     rawThreads,
+    rawAnnouncements,
     rawActivities,
     adminProfiles,
   ] = await Promise.all([
@@ -233,6 +250,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     InterviewInvite.find().sort({ createdAt: -1 }).lean<RawInterviewInvite[]>(),
     FeedbackNote.find().sort({ createdAt: -1 }).lean<RawFeedbackNote[]>(),
     AdminMessage.find().sort({ updatedAt: -1 }).lean<RawAdminMessage[]>(),
+    PlatformAnnouncement.find().sort({ createdAt: -1 }).limit(100).lean<RawPlatformAnnouncement[]>(),
     AdminLog.find().sort({ createdAt: -1 }).limit(12).lean<RawAdminLog[]>(),
     AdminProfile.find().lean(),
   ]);
@@ -343,6 +361,15 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     description: activity.description || '',
     createdAt: serializeCreatedAt(activity.createdAt),
   }));
+  const announcements: PlatformAnnouncementItem[] = rawAnnouncements.map((announcement) => ({
+    id: announcement._id.toString(),
+    title: announcement.title,
+    message: announcement.message,
+    audience: announcement.audience,
+    severity: announcement.severity,
+    createdByAdminName: announcement.createdByAdminName,
+    createdAt: serializeCreatedAt(announcement.createdAt),
+  }));
 
   return {
     currentAdmin,
@@ -351,6 +378,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     invitations,
     comments,
     messageThreads: rawThreads.map(serializeMessageThread),
+    announcements,
     activities,
   };
 }
@@ -891,6 +919,109 @@ export async function sendAdminMessageToUser(input: {
   revalidatePath('/candidate');
   revalidatePath('/recruiter');
   revalidatePath(`/${userRole}/support`);
+  return { success: true };
+}
+
+function revalidateAnnouncementPaths(): void {
+  revalidatePath('/admin');
+  revalidatePath('/candidate');
+  revalidatePath('/recruiter');
+  revalidatePath('/candidate/support');
+  revalidatePath('/recruiter/support');
+}
+
+export async function sendPlatformAnnouncement(input: {
+  title: string;
+  message: string;
+  audience: 'all' | 'candidate' | 'recruiter';
+  severity: 'info' | 'warning' | 'urgent';
+}): Promise<{ success: boolean; error?: string }> {
+  const { session } = await requireRoleSession(['admin']);
+  if (
+    !input ||
+    typeof input.title !== 'string' ||
+    typeof input.message !== 'string'
+  ) {
+    return { success: false, error: 'Enter a valid title, message, audience, and priority.' };
+  }
+  const title = input.title.trim();
+  const message = input.message.trim();
+  if (
+    !title ||
+    title.length > 160 ||
+    !message ||
+    message.length > 4000 ||
+    !['all', 'candidate', 'recruiter'].includes(input.audience) ||
+    !['info', 'warning', 'urgent'].includes(input.severity)
+  ) {
+    return {
+      success: false,
+      error: 'Enter a title and message, and choose a valid audience and priority.',
+    };
+  }
+
+  await connectDB();
+  await PlatformAnnouncement.create({
+    title,
+    message,
+    audience: input.audience,
+    severity: input.severity,
+    createdByAdminName: getActorName(session),
+  });
+  await logActivity(session, `Broadcast "${title}" to ${input.audience} users.`);
+  revalidateAnnouncementPaths();
+  return { success: true };
+}
+
+export async function deletePlatformAnnouncement(
+  id: string
+): Promise<{ success: boolean; error?: string }> {
+  const { session } = await requireRoleSession(['admin']);
+  if (!Types.ObjectId.isValid(id)) {
+    return { success: false, error: 'Announcement not found.' };
+  }
+
+  await connectDB();
+  const announcement = await PlatformAnnouncement.findByIdAndDelete(id).lean<{
+    title: string;
+    audience: string;
+  } | null>();
+  if (!announcement) return { success: false, error: 'Announcement not found.' };
+
+  await logActivity(session, `Deleted the "${announcement.title}" announcement.`);
+  revalidateAnnouncementPaths();
+  return { success: true };
+}
+
+export async function updateAdminMessageStatus(
+  threadId: string,
+  status: 'open' | 'resolved'
+): Promise<{ success: boolean; error?: string }> {
+  const { session } = await requireRoleSession(['admin']);
+  if (
+    !Types.ObjectId.isValid(threadId) ||
+    (status !== 'open' && status !== 'resolved')
+  ) {
+    return { success: false, error: 'Choose a valid support thread status.' };
+  }
+
+  await connectDB();
+  const thread = await AdminMessage.findOne({
+    _id: new Types.ObjectId(threadId),
+    initiatedBy: 'user',
+  }).lean<RawAdminMessage | null>();
+  if (!thread) return { success: false, error: 'User report not found.' };
+
+  await AdminMessage.updateOne(
+    { _id: thread._id, initiatedBy: 'user' },
+    { $set: { status } }
+  );
+  await logActivity(
+    session,
+    `${status === 'resolved' ? 'Resolved' : 'Reopened'} user report "${thread.subject}".`
+  );
+  revalidatePath('/admin');
+  revalidatePath(`/${thread.userRole}/support`);
   return { success: true };
 }
 

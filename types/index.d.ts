@@ -115,11 +115,24 @@ export interface AdminMessageThreadItem {
   userRole: 'candidate' | 'recruiter';
   subject: string;
   reason: string;
+  initiatedBy: 'admin' | 'user';
+  status: 'open' | 'resolved';
   isReadByUser: boolean;
   isReadByAdmin: boolean;
   replies: CommunicationReply[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PlatformAnnouncementItem {
+  id: string;
+  title: string;
+  message: string;
+  audience: 'all' | 'candidate' | 'recruiter';
+  severity: 'info' | 'warning' | 'urgent';
+  createdByAdminName: string;
+  createdAt: string;
+  isRead?: boolean;
 }
 
 export interface AdminInvitationOverviewItem {

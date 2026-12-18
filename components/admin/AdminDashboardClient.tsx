@@ -13,6 +13,7 @@ import {
   LifeBuoy,
   Loader2,
   Mail,
+  Megaphone,
   MessageSquareText,
   Search,
   Send,
@@ -25,6 +26,7 @@ import {
 import {
   adminDeleteFeedbackNote,
   adminDeleteInvitationBothSides,
+  deletePlatformAnnouncement,
   adminDeleteUserAccount,
   markAdminMessagesRead,
   replyToAdminMessage,
@@ -33,7 +35,9 @@ import {
   toggleCandidateAdminVerified,
   toggleCandidateProfileVisibility,
   toggleRecruiterAdminVerified,
+  sendPlatformAnnouncement,
   updateAdminProfile,
+  updateAdminMessageStatus,
   updateUserAccountStatus,
   verifyAndCreateAdmin,
 } from '@/actions/adminActions';
@@ -48,6 +52,7 @@ import type {
   AdminInvitationOverviewItem,
   AdminMessageThreadItem,
   AdminRosterItem,
+  PlatformAnnouncementItem,
   UserRole,
 } from '@/types';
 import type {
@@ -129,7 +134,16 @@ export default function AdminDashboardClient({
 }) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { currentAdmin, adminRoster, users, invitations, comments, activities, messageThreads } =
+  const {
+    currentAdmin,
+    adminRoster,
+    users,
+    invitations,
+    comments,
+    activities,
+    messageThreads,
+    announcements,
+  } =
     initialData;
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -164,6 +178,18 @@ export default function AdminDashboardClient({
   const [selectedThreadId, setSelectedThreadId] = useState(messageThreads[0]?.id ?? '');
   const [threadReply, setThreadReply] = useState('');
   const [replyPending, setReplyPending] = useState(false);
+  const [announcementTitle, setAnnouncementTitle] = useState('');
+  const [announcementMessage, setAnnouncementMessage] = useState('');
+  const [announcementAudience, setAnnouncementAudience] =
+    useState<PlatformAnnouncementItem['audience']>('all');
+  const [announcementSeverity, setAnnouncementSeverity] =
+    useState<PlatformAnnouncementItem['severity']>('info');
+  const [announcementPending, setAnnouncementPending] = useState(false);
+  const [announcementError, setAnnouncementError] = useState<string | null>(null);
+  const [announcementToDelete, setAnnouncementToDelete] =
+    useState<PlatformAnnouncementItem | null>(null);
+  const [announcementDeletePending, setAnnouncementDeletePending] = useState(false);
+  const [statusPendingThreadId, setStatusPendingThreadId] = useState<string | null>(null);
 
   const accounts = useMemo<ManagedUserRow[]>(
     () => [
@@ -489,6 +515,74 @@ export default function AdminDashboardClient({
       setActionError(error instanceof Error ? error.message : 'Unable to send the reply.');
     } finally {
       setReplyPending(false);
+    }
+  };
+
+  const sendBroadcast = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAnnouncementPending(true);
+    setAnnouncementError(null);
+    try {
+      const result = await sendPlatformAnnouncement({
+        title: announcementTitle,
+        message: announcementMessage,
+        audience: announcementAudience,
+        severity: announcementSeverity,
+      });
+      if (!result.success) {
+        setAnnouncementError(result.error || 'Unable to send the announcement.');
+        return;
+      }
+      setAnnouncementTitle('');
+      setAnnouncementMessage('');
+      router.refresh();
+    } catch (error) {
+      setAnnouncementError(
+        error instanceof Error ? error.message : 'Unable to send the announcement.'
+      );
+    } finally {
+      setAnnouncementPending(false);
+    }
+  };
+
+  const confirmAnnouncementDelete = async () => {
+    if (!announcementToDelete) return;
+    setAnnouncementDeletePending(true);
+    setAnnouncementError(null);
+    try {
+      const result = await deletePlatformAnnouncement(announcementToDelete.id);
+      if (!result.success) {
+        setAnnouncementError(result.error || 'Unable to delete the announcement.');
+        return;
+      }
+      setAnnouncementToDelete(null);
+      router.refresh();
+    } catch (error) {
+      setAnnouncementError(
+        error instanceof Error ? error.message : 'Unable to delete the announcement.'
+      );
+    } finally {
+      setAnnouncementDeletePending(false);
+    }
+  };
+
+  const toggleReportStatus = async (thread: AdminMessageThreadItem) => {
+    setStatusPendingThreadId(thread.id);
+    setActionError(null);
+    try {
+      const status = thread.status === 'open' ? 'resolved' : 'open';
+      const result = await updateAdminMessageStatus(thread.id, status);
+      if (!result.success) {
+        setActionError(result.error || 'Unable to update the report status.');
+        return;
+      }
+      router.refresh();
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Unable to update the report status.'
+      );
+    } finally {
+      setStatusPendingThreadId(null);
     }
   };
 
@@ -1013,6 +1107,122 @@ export default function AdminDashboardClient({
               {unreadThreadCount} unread
             </span>
           </header>
+          <div className="space-y-4 border-b border-slate-100 p-4">
+            <form onSubmit={sendBroadcast} className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Megaphone className="h-4 w-4 text-indigo-600" />
+                <h3 className="text-sm font-semibold text-slate-900">Broadcast Announcement</h3>
+              </div>
+              {announcementError && (
+                <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  {announcementError}
+                </p>
+              )}
+              {actionError && (
+                <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  {actionError}
+                </p>
+              )}
+              <div className="grid gap-2 sm:grid-cols-3">
+                <label className="text-xs font-medium text-slate-600 sm:col-span-3">
+                  Title
+                  <input
+                    required
+                    maxLength={160}
+                    value={announcementTitle}
+                    onChange={(event) => setAnnouncementTitle(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  />
+                </label>
+                <label className="text-xs font-medium text-slate-600">
+                  Audience
+                  <select
+                    value={announcementAudience}
+                    onChange={(event) =>
+                      setAnnouncementAudience(event.target.value as PlatformAnnouncementItem['audience'])
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                  >
+                    <option value="all">All Users</option>
+                    <option value="candidate">Candidates Only</option>
+                    <option value="recruiter">Recruiters Only</option>
+                  </select>
+                </label>
+                <label className="text-xs font-medium text-slate-600">
+                  Priority
+                  <select
+                    value={announcementSeverity}
+                    onChange={(event) =>
+                      setAnnouncementSeverity(event.target.value as PlatformAnnouncementItem['severity'])
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+                  >
+                    <option value="info">Info</option>
+                    <option value="warning">Warning</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
+                </label>
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    disabled={announcementPending || !announcementTitle.trim() || !announcementMessage.trim()}
+                    className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {announcementPending ? 'Sending...' : 'Send Broadcast'}
+                  </button>
+                </div>
+                <label className="text-xs font-medium text-slate-600 sm:col-span-3">
+                  Message
+                  <textarea
+                    required
+                    maxLength={4000}
+                    rows={3}
+                    value={announcementMessage}
+                    onChange={(event) => setAnnouncementMessage(event.target.value)}
+                    className="mt-1 w-full resize-y rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  />
+                </label>
+              </div>
+            </form>
+
+            <div>
+              <h3 className="text-xs font-semibold text-slate-700">Active announcements</h3>
+              <div className="mt-2 max-h-[240px] space-y-2 overflow-y-auto pr-1">
+                {announcements.map((announcement) => (
+                  <article
+                    key={announcement.id}
+                    className="flex items-start justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-xs font-semibold text-slate-900">{announcement.title}</p>
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium capitalize text-slate-600">
+                          {announcement.audience} · {announcement.severity}
+                        </span>
+                      </div>
+                      <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{announcement.message}</p>
+                      <time className="mt-1 block text-[10px] text-slate-400">
+                        {formatProfessionalDateTime(announcement.createdAt)}
+                      </time>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAnnouncementToDelete(announcement)}
+                      aria-label={`Delete announcement ${announcement.title}`}
+                      className="shrink-0 rounded-md p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </article>
+                ))}
+                {!announcements.length && (
+                  <p className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-500">
+                    No active announcements.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
           {selectedThread ? (
             <div className="grid h-[440px] min-h-0 grid-rows-[minmax(0,140px)_minmax(0,1fr)] md:grid-rows-1 md:grid-cols-[minmax(170px,0.65fr)_minmax(0,1.35fr)]">
               <nav aria-label="Admin support threads" className="min-h-0 overflow-y-auto border-b border-slate-100 p-3 md:border-r md:border-b-0">
@@ -1029,16 +1239,50 @@ export default function AdminDashboardClient({
                           {!thread.isReadByAdmin && <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />}
                         </span>
                         <span className="mt-1 block truncate text-[11px] text-slate-500">{thread.subject}</span>
-                        <span className="mt-1 block text-[10px] capitalize text-slate-400">{thread.userRole} · {thread.reason}</span>
+                        <span className="mt-1 block text-[10px] capitalize text-slate-400">
+                          {thread.userRole} · {thread.reason}
+                        </span>
+                        {thread.initiatedBy === 'user' && (
+                          <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                            User Report · {thread.status}
+                          </span>
+                        )}
                       </button>
                     </li>
                   ))}
                 </ul>
               </nav>
               <div className="flex min-h-0 flex-col">
-                <div className="sticky top-0 z-10 shrink-0 border-b border-slate-100 bg-white px-4 py-3">
-                  <p className="text-sm font-semibold text-slate-900">{selectedThread.subject}</p>
-                  <p className="mt-1 text-xs text-slate-500">{selectedThread.userName} · {selectedThread.userEmail} · {selectedThread.reason}</p>
+                <div className="sticky top-0 z-10 flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-slate-900">{selectedThread.subject}</p>
+                      {selectedThread.initiatedBy === 'user' && (
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                          User Report
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">{selectedThread.userName} · {selectedThread.userEmail} · {selectedThread.reason}</p>
+                  </div>
+                  {selectedThread.initiatedBy === 'user' && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleReportStatus(selectedThread)}
+                      disabled={statusPendingThreadId === selectedThread.id}
+                      className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${
+                        selectedThread.status === 'resolved'
+                          ? 'border-amber-200 text-amber-700 hover:bg-amber-50'
+                          : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {statusPendingThreadId === selectedThread.id
+                        ? 'Updating...'
+                        : selectedThread.status === 'resolved'
+                          ? 'Reopen'
+                          : 'Mark Resolved'}
+                    </button>
+                  )}
                 </div>
                 <ol className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
                   {selectedThread.replies.map((reply) => (
@@ -1279,6 +1523,20 @@ export default function AdminDashboardClient({
         isLoading={isSubmitting}
         onConfirm={confirmPendingAction}
         onCancel={() => setPendingAction(null)}
+      />
+      <ConfirmActionModal
+        isOpen={announcementToDelete !== null}
+        title="Delete announcement?"
+        description={
+          announcementToDelete
+            ? `Permanently remove "${announcementToDelete.title}" for all users?`
+            : ''
+        }
+        confirmLabel="Delete Announcement"
+        variant="danger"
+        isLoading={announcementDeletePending}
+        onConfirm={confirmAnnouncementDelete}
+        onCancel={() => setAnnouncementToDelete(null)}
       />
     </div>
   );
