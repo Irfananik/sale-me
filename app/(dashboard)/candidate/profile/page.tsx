@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { getActiveCandidateProfile } from '@/actions/candidateActions';
 import CandidateProfileForm from '@/components/form/CandidateProfileForm';
+import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 async function LiveCandidateProfileEditor() {
   await connection();
@@ -18,7 +19,12 @@ async function LiveCandidateProfileEditor() {
         <section className="space-y-4 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:self-start lg:pr-2">
           <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <div>
-              <h1 className="text-base font-bold text-slate-900">Edit Candidate Profile</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-base font-bold text-slate-900">Edit Candidate Profile</h1>
+                {candidate.isVerifiedByAdmin && (
+                  <VerifiedBadge role="candidate" variant="pill" />
+                )}
+              </div>
               <p className="text-xs text-slate-500">
                 Keep your skills and availability updated for recruiters
               </p>

@@ -14,6 +14,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { getCandidateDashboardData } from '@/actions/candidateActions';
+import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 const AVAILABILITY_LABELS: Record<string, { label: string; badge: string }> = {
   actively_looking: {
@@ -76,6 +77,9 @@ async function LiveCandidateOverview() {
                     <h1 className="text-xl font-extrabold text-slate-900">
                       {candidate.fullName}
                     </h1>
+                    {candidate.isVerifiedByAdmin && (
+                      <VerifiedBadge role="candidate" variant="pill" />
+                    )}
                     <span
                       className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${availability.badge}`}
                     >
@@ -301,6 +305,13 @@ async function LiveCandidateOverview() {
                       </div>
                       <p className="text-xs font-medium text-indigo-600">
                         {inv.companyName} · {inv.recruiterName}
+                        {inv.isVerifiedByAdmin && (
+                          <VerifiedBadge
+                            role="recruiter"
+                            variant="icon"
+                            className="ml-1 inline-flex align-middle"
+                          />
+                        )}
                       </p>
                       <p className="mt-1 line-clamp-2 text-xs text-slate-600">
                         {inv.message}
@@ -338,6 +349,13 @@ async function LiveCandidateOverview() {
                     >
                       <p className="text-xs font-bold text-slate-900">
                         {note.recruiterName}{' '}
+                        {note.isVerifiedByAdmin && (
+                          <VerifiedBadge
+                            role="recruiter"
+                            variant="icon"
+                            className="ml-1 inline-flex align-middle"
+                          />
+                        )}{' '}
                         <span className="font-normal text-slate-500">
                           ({note.companyName})
                         </span>

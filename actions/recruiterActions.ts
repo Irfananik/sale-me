@@ -2,6 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
+import mongoose from 'mongoose';
+import type { Document as MongoDocument } from 'mongodb';
 import { auth } from '@/lib/auth';
 import { requireRoleSession } from '@/lib/authGuard';
 import { connectDB } from '@/lib/db';
@@ -91,6 +93,12 @@ interface RawCandidateDoc {
   profileViewsCount?: number;
   feedbackCount?: number;
   invitationsCount?: number;
+  isVerifiedByAdmin?: boolean;
+}
+
+interface CandidateUserDocument extends MongoDocument {
+  _id: { toString(): string };
+  id?: string;
 }
 
 interface RawFeedbackDoc {
@@ -98,6 +106,7 @@ interface RawFeedbackDoc {
   candidateId: { toString(): string };
   recruiterId?: string;
   recruiterName?: string;
+  isVerifiedByAdmin?: boolean;
   companyName?: string;
   comment?: string;
   createdAt?: Date | string;
@@ -110,6 +119,7 @@ interface RawInviteDoc {
   recruiterId?: string;
   hiddenForCandidate?: boolean;
   recruiterName?: string;
+  isVerifiedByAdmin?: boolean;
   companyName?: string;
   jobRole?: string;
   message?: string;
@@ -154,6 +164,12 @@ interface RawRecruiterProfile {
   location?: string;
   bio?: string;
   hiringFocus?: string[];
+  isVerifiedByAdmin?: boolean;
+}
+
+interface RawRecruiterVerification {
+  userId: string;
+  isVerifiedByAdmin?: boolean;
 }
 
 interface RawCandidateSummary {
@@ -161,14 +177,19 @@ interface RawCandidateSummary {
   fullName?: string;
   avatarUrl?: string;
   headline?: string;
+  isVerifiedByAdmin?: boolean;
 }
 
-function serializeReplies(replies: RawReplyDoc[] | undefined): CommunicationReply[] {
+function serializeReplies(
+  replies: RawReplyDoc[] | undefined,
+  candidateIsVerified = false
+): CommunicationReply[] {
   return (replies || [])
     .map((reply) => ({
       id: reply._id.toString(),
       senderRole: reply.senderRole,
       senderName: reply.senderName,
+      ...(reply.senderRole === 'candidate' ? { candidateIsVerified } : {}),
       message: reply.message,
       createdAt: new Date(reply.createdAt).toISOString(),
     }))
@@ -182,6 +203,7 @@ function serializeRecruiterProfile(
     id: profile._id.toString(),
     userId: profile.userId,
     fullName: profile.fullName,
+    isVerifiedByAdmin: profile.isVerifiedByAdmin === true,
     avatarUrl: profile.avatarUrl || '',
     companyName: profile.companyName,
     companyWebsite: profile.companyWebsite || '',
@@ -196,6 +218,7 @@ function mapCandidateDoc(doc: RawCandidateDoc): CandidateProfileData {
   return {
     id: doc._id.toString(),
     fullName: doc.fullName || 'Unnamed Candidate',
+    isVerifiedByAdmin: doc.isVerifiedByAdmin === true,
     avatarUrl: doc.avatarUrl || '',
     headline: doc.headline || 'Software Developer',
     bio: doc.bio || '',
@@ -228,12 +251,42 @@ function mapCandidateDoc(doc: RawCandidateDoc): CandidateProfileData {
   };
 }
 
+async function getActiveCandidateUserIds(): Promise<Set<string>> {
+  const database = mongoose.connection.db;
+  if (!database) {
+    throw new Error('MongoDB connection is not available.');
+  }
+
+  const accounts = await database
+    .collection<CandidateUserDocument>('user')
+    .find(
+      { role: 'candidate', status: { $ne: 'suspended' } },
+      { projection: { _id: 1, id: 1 } }
+    )
+    .toArray();
+  const candidateUserIds = new Set<string>();
+  for (const account of accounts) {
+    if (typeof account.id === 'string' && account.id) {
+      candidateUserIds.add(account.id);
+    }
+    if (account._id) {
+      candidateUserIds.add(String(account._id));
+    }
+  }
+  return candidateUserIds;
+}
+
 export async function getFilteredCandidates(
   filters?: CandidateFilterParams
 ): Promise<CandidateProfileData[]> {
   await connectDB();
+  const candidateUserIds = await getActiveCandidateUserIds();
+  if (candidateUserIds.size === 0) return [];
 
-  const mongoQuery: Record<string, unknown> = { isPublished: { $ne: false } };
+  const mongoQuery: Record<string, unknown> = {
+    userId: { $in: Array.from(candidateUserIds) },
+    isPublished: { $ne: false },
+  };
 
   if (filters?.availability && filters.availability !== 'all') {
     mongoQuery.availability = filters.availability;
@@ -268,17 +321,21 @@ export async function getFilteredCandidates(
 export async function getCandidateById(candidateId: string, incrementView = false) {
   await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
   await connectDB();
+  const candidateUserIds = await getActiveCandidateUserIds();
+  if (candidateUserIds.size === 0) return null;
+  const candidateFilter = {
+    _id: candidateId,
+    userId: { $in: Array.from(candidateUserIds) },
+    isPublished: { $ne: false },
+  };
 
   const doc = incrementView
     ? await CandidateProfile.findOneAndUpdate(
-        { _id: candidateId, isPublished: { $ne: false } },
+        candidateFilter,
         { $inc: { profileViewsCount: 1 } },
         { returnDocument: 'after' }
       ).lean<RawCandidateDoc>()
-    : await CandidateProfile.findOne({
-        _id: candidateId,
-        isPublished: { $ne: false },
-      }).lean<RawCandidateDoc>();
+    : await CandidateProfile.findOne(candidateFilter).lean<RawCandidateDoc>();
 
   if (!doc) return null;
 
@@ -291,6 +348,23 @@ export async function getCandidateById(candidateId: string, incrementView = fals
       .lean<RawInviteDoc[]>(),
     CandidateProfile.countDocuments(),
   ]);
+  const recruiterIds = [
+    ...new Set([
+      ...feedback.map((note) => note.recruiterId).filter((id): id is string => Boolean(id)),
+      ...invitations.map((invite) => invite.recruiterId).filter((id): id is string => Boolean(id)),
+    ]),
+  ];
+  const recruiterProfiles = recruiterIds.length
+    ? await RecruiterProfile.find({ userId: { $in: recruiterIds } })
+        .select('userId isVerifiedByAdmin')
+        .lean<RawRecruiterVerification[]>()
+    : [];
+  const recruiterVerificationById = new Map(
+    recruiterProfiles.map((profile) => [
+      profile.userId,
+      profile.isVerifiedByAdmin === true,
+    ])
+  );
 
   return {
     candidate: mapCandidateDoc(doc),
@@ -301,9 +375,12 @@ export async function getCandidateById(candidateId: string, incrementView = fals
       recruiterId: note.recruiterId,
       recruiterName: note.recruiterName || 'Recruiter',
       companyName: note.companyName || 'Hiring Partner',
+      isVerifiedByAdmin: note.recruiterId
+        ? recruiterVerificationById.get(note.recruiterId) === true
+        : false,
       comment: note.comment || '',
       createdAt: note.createdAt ? new Date(note.createdAt).toISOString() : '',
-      replies: serializeReplies(note.replies),
+      replies: serializeReplies(note.replies, doc.isVerifiedByAdmin === true),
     })),
     invitations: invitations.map((invite) => ({
       id: invite._id.toString(),
@@ -312,11 +389,14 @@ export async function getCandidateById(candidateId: string, incrementView = fals
       hiddenForCandidate: invite.hiddenForCandidate,
       recruiterName: invite.recruiterName || 'Recruiter',
       companyName: invite.companyName || 'Hiring Partner',
+      isVerifiedByAdmin: invite.recruiterId
+        ? recruiterVerificationById.get(invite.recruiterId) === true
+        : false,
       jobRole: invite.jobRole || 'Software Engineer',
       message: invite.message || '',
       status: invite.status || 'pending',
       createdAt: invite.createdAt ? new Date(invite.createdAt).toISOString() : '',
-      replies: serializeReplies(invite.replies),
+      replies: serializeReplies(invite.replies, doc.isVerifiedByAdmin === true),
     })),
   };
 }
@@ -599,8 +679,14 @@ export async function getRecruiterCommunications(): Promise<RecruiterCommunicati
     ]),
   ];
   const candidates = await CandidateProfile.find({ _id: { $in: candidateIds } })
-    .select('_id fullName avatarUrl headline')
+    .select('_id fullName avatarUrl headline isVerifiedByAdmin')
     .lean<RawCandidateSummary[]>();
+  const candidateVerificationById = new Map(
+    candidates.map((candidate) => [
+      candidate._id.toString(),
+      candidate.isVerifiedByAdmin === true,
+    ])
+  );
   const candidatesById = new Map(
     candidates.map((candidate) => [
       candidate._id.toString(),
@@ -631,7 +717,10 @@ export async function getRecruiterCommunications(): Promise<RecruiterCommunicati
         companyName: item.companyName || 'Hiring Partner',
         comment: item.comment || '',
         createdAt: item.createdAt ? new Date(item.createdAt).toISOString() : '',
-        replies: serializeReplies(item.replies),
+        replies: serializeReplies(
+          item.replies,
+          candidateVerificationById.get(candidateId) === true
+        ),
         candidate: getCandidate(candidateId),
       };
     }),
@@ -648,7 +737,10 @@ export async function getRecruiterCommunications(): Promise<RecruiterCommunicati
         message: item.message || '',
         status: item.status || 'pending',
         createdAt: item.createdAt ? new Date(item.createdAt).toISOString() : '',
-        replies: serializeReplies(item.replies),
+        replies: serializeReplies(
+          item.replies,
+          candidateVerificationById.get(candidateId) === true
+        ),
         candidate: getCandidate(candidateId),
       };
     }),

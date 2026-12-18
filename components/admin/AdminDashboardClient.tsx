@@ -1086,7 +1086,13 @@ export default function AdminDashboardClient({
                 </tr>
               ))}
               {!filteredInvitations.length && (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">No invitations match this filter.</td></tr>
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
+                    {invitations.length === 0
+                      ? 'No platform invitations yet.'
+                      : 'No invitations match this filter.'}
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>
@@ -1247,6 +1253,11 @@ export default function AdminDashboardClient({
                             User Report · {thread.status}
                           </span>
                         )}
+                        {thread.isUrgent && (
+                          <span className="mt-1 ml-1 inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                            Urgent
+                          </span>
+                        )}
                       </button>
                     </li>
                   ))}
@@ -1260,6 +1271,11 @@ export default function AdminDashboardClient({
                       {selectedThread.initiatedBy === 'user' && (
                         <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
                           User Report
+                        </span>
+                      )}
+                      {selectedThread.isUrgent && (
+                        <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                          Urgent
                         </span>
                       )}
                     </div>

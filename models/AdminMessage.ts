@@ -19,6 +19,7 @@ export interface IAdminMessage extends Document {
   reason: string;
   initiatedBy: 'admin' | 'user';
   status: 'open' | 'resolved';
+  isUrgent: boolean;
   isReadByUser: boolean;
   isReadByAdmin: boolean;
   replies: IAdminMessageReply[];
@@ -50,6 +51,7 @@ const AdminMessageSchema = new Schema<IAdminMessage>(
     reason: { type: String, default: 'Platform Notice', trim: true },
     initiatedBy: { type: String, enum: ['admin', 'user'], default: 'admin' },
     status: { type: String, enum: ['open', 'resolved'], default: 'open' },
+    isUrgent: { type: Boolean, default: false },
     isReadByUser: { type: Boolean, default: false },
     isReadByAdmin: { type: Boolean, default: true },
     replies: { type: [AdminMessageReplySchema], default: [] },

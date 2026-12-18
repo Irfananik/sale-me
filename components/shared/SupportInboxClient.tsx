@@ -27,6 +27,7 @@ export default function SupportInboxClient({
   const [ticketReason, setTicketReason] = useState('Technical Issue');
   const [ticketSubject, setTicketSubject] = useState('');
   const [ticketMessage, setTicketMessage] = useState('');
+  const [ticketIsUrgent, setTicketIsUrgent] = useState(false);
   const [ticketPending, setTicketPending] = useState(false);
   const [announcementPendingId, setAnnouncementPendingId] = useState<string | null>(null);
   const selectedThread = useMemo(
@@ -93,6 +94,7 @@ export default function SupportInboxClient({
         reason: ticketReason,
         subject: ticketSubject,
         message: ticketMessage,
+        isUrgent: ticketIsUrgent,
       });
       if (!result.success) {
         setErrorMessage(result.error || 'Unable to submit your report.');
@@ -101,6 +103,7 @@ export default function SupportInboxClient({
       setTicketSubject('');
       setTicketMessage('');
       setTicketReason('Technical Issue');
+      setTicketIsUrgent(false);
       setShowTicketForm(false);
       router.refresh();
     } catch (error) {
@@ -223,8 +226,15 @@ export default function SupportInboxClient({
                         : 'border-transparent hover:bg-slate-50'
                     }`}
                   >
-                    <span className="block truncate text-xs font-semibold text-slate-900">
-                      {thread.subject}
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-semibold text-slate-900">
+                        {thread.subject}
+                      </span>
+                      {thread.isUrgent && (
+                        <span className="shrink-0 rounded-full bg-rose-50 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
+                          Urgent
+                        </span>
+                      )}
                     </span>
                     <span className="mt-1 block text-[11px] text-slate-500">
                       {thread.reason}
@@ -240,7 +250,14 @@ export default function SupportInboxClient({
 
           <div className="flex min-h-[30rem] flex-col">
             <div className="border-b border-slate-100 px-5 py-4">
-              <h2 className="font-semibold text-slate-900">{selectedThread.subject}</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="font-semibold text-slate-900">{selectedThread.subject}</h2>
+                {selectedThread.isUrgent && (
+                  <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                    Urgent
+                  </span>
+                )}
+              </div>
               <p className="mt-1 text-xs text-slate-500">
                 {selectedThread.reason} · sale-me Platform Support
               </p>
@@ -353,6 +370,15 @@ export default function SupportInboxClient({
                     <option>Report Suspicious Activity</option>
                     <option>Feedback / Suggestion</option>
                   </select>
+                </label>
+                <label className="flex items-start gap-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={ticketIsUrgent}
+                    onChange={(event) => setTicketIsUrgent(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>Mark as urgent (notifies administrators by email)</span>
                 </label>
                 <label className="block text-xs font-semibold text-slate-700">
                   Subject

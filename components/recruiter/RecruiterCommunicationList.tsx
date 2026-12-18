@@ -22,6 +22,7 @@ import type {
   RecruiterFeedbackThread,
   RecruiterInterviewThread,
 } from '@/types';
+import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 type Props =
   | { mode: 'feedback'; threads: RecruiterFeedbackThread[] }
@@ -173,9 +174,15 @@ export default function RecruiterCommunicationList(props: Props) {
 
       {entries.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
-          <p className="text-sm font-semibold text-slate-800">No conversations yet</p>
+          <p className="text-sm font-semibold text-slate-800">
+            {props.mode === 'invitations'
+              ? "You haven't sent any invitations yet."
+              : 'No recruiter feedback notes yet.'}
+          </p>
           <p className="mt-1 text-xs text-slate-500">
-            Candidate conversations will appear here after you send an invite or feedback note.
+            {props.mode === 'invitations'
+              ? 'Invitations you send to candidates will appear here.'
+              : 'Feedback notes you leave for candidates will appear here.'}
           </p>
         </div>
       ) : (
@@ -254,7 +261,16 @@ export default function RecruiterCommunicationList(props: Props) {
                   >
                     <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold">
-                        {reply.senderName}
+                        {reply.senderRole === 'candidate' ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            {reply.senderName}
+                            {reply.candidateIsVerified && (
+                              <VerifiedBadge role="candidate" variant="icon" />
+                            )}
+                          </span>
+                        ) : (
+                          reply.senderName
+                        )}
                         <span className="ml-1 font-normal capitalize">({reply.senderRole})</span>
                       </span>
                       <div className="flex items-center gap-2">

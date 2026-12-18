@@ -16,6 +16,7 @@ export interface CommunicationReply {
   id: string;
   senderRole: CommunicationSenderRole;
   senderName: string;
+  candidateIsVerified?: boolean;
   message: string;
   createdAt: string;
 }
@@ -27,6 +28,7 @@ export interface FeedbackNoteItem {
   hiddenForCandidate?: boolean;
   recruiterName: string;
   companyName: string;
+  isVerifiedByAdmin?: boolean;
   comment: string;
   createdAt: string;
   replies: CommunicationReply[];
@@ -39,6 +41,7 @@ export interface InterviewInviteItem {
   hiddenForCandidate?: boolean;
   companyName: string;
   recruiterName: string;
+  isVerifiedByAdmin?: boolean;
   jobRole: string;
   message: string;
   status: 'pending' | 'accepted' | 'declined';
@@ -61,6 +64,7 @@ export interface WorkHistoryItem {
 export interface CandidateProfileData {
   id: string;
   fullName: string;
+  isVerifiedByAdmin?: boolean;
   avatarUrl?: string;
   headline: string;
   bio: string;
@@ -80,6 +84,7 @@ export interface RecruiterProfileData {
   id: string;
   userId: string;
   fullName: string;
+  isVerifiedByAdmin?: boolean;
   avatarUrl: string;
   companyName: string;
   companyWebsite: string;
@@ -117,6 +122,7 @@ export interface AdminMessageThreadItem {
   reason: string;
   initiatedBy: 'admin' | 'user';
   status: 'open' | 'resolved';
+  isUrgent: boolean;
   isReadByUser: boolean;
   isReadByAdmin: boolean;
   replies: CommunicationReply[];

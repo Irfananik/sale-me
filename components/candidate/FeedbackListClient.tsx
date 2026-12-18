@@ -15,6 +15,7 @@ import {
   formatProfessionalDateTime,
 } from '@/lib/formatDateTime';
 import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
+import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 type DeleteTarget =
   | { type: 'note'; feedbackId: string }
@@ -118,7 +119,7 @@ export default function FeedbackListClient({
   if (feedback.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
-        <p className="text-sm font-semibold text-slate-800">No recruiter feedback yet</p>
+        <p className="text-sm font-semibold text-slate-800">No recruiter feedback notes yet.</p>
         <p className="mt-1 text-xs text-slate-500">
           Recruiter feedback and follow-up replies will appear here.
         </p>
@@ -148,6 +149,13 @@ export default function FeedbackListClient({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-800">
                 {note.recruiterName}{' '}
+                {note.isVerifiedByAdmin && (
+                  <VerifiedBadge
+                    role="recruiter"
+                    variant="icon"
+                    className="ml-1 inline-flex align-middle"
+                  />
+                )}{' '}
                 <span className="font-normal text-indigo-600">({note.companyName})</span>
               </span>
               <div className="flex items-center gap-2">
@@ -187,7 +195,16 @@ export default function FeedbackListClient({
                   >
                     <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold">
-                        {reply.senderName}
+                        {reply.senderRole === 'candidate' ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            {reply.senderName}
+                            {reply.candidateIsVerified && (
+                              <VerifiedBadge role="candidate" variant="icon" />
+                            )}
+                          </span>
+                        ) : (
+                          reply.senderName
+                        )}
                         <span className="ml-1 font-normal capitalize">({reply.senderRole})</span>
                       </span>
                       <div className="flex items-center gap-2">

@@ -102,6 +102,7 @@ interface RawAdminMessage {
   reason: string;
   initiatedBy?: 'admin' | 'user';
   status?: 'open' | 'resolved';
+  isUrgent?: boolean;
   isReadByUser: boolean;
   isReadByAdmin: boolean;
   replies: Array<{
@@ -176,6 +177,7 @@ function serializeMessageThread(thread: RawAdminMessage): AdminMessageThreadItem
     reason: thread.reason,
     initiatedBy: thread.initiatedBy || 'admin',
     status: thread.status || 'open',
+    isUrgent: thread.isUrgent === true,
     isReadByUser: thread.isReadByUser,
     isReadByAdmin: thread.isReadByAdmin,
     replies: thread.replies.map((reply) => ({
@@ -294,11 +296,12 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     });
 
   const users: ManagedUserRow[] = allUsers
-    .filter((user) => user.role !== 'admin')
+    .filter((user) => user.role === 'candidate' || user.role === 'recruiter')
     .map((user) => {
       const id = user._id.toString();
       const role = user.role === 'recruiter' ? 'recruiter' : 'candidate';
-      const candidate = candidatesByUserId.get(id);
+      const candidate =
+        role === 'candidate' ? candidatesByUserId.get(id) : undefined;
       const recruiter = recruiterProfiles.find((profile) => profile.userId === id);
       return {
         id,
@@ -310,7 +313,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         createdAt: serializeCreatedAt(user.createdAt),
         isPersonalEmail: role === 'recruiter' && isPersonalEmailAddress(user.email || ''),
         candidateProfileId: candidate?._id.toString() || null,
-        isPublished: candidate?.isPublished !== false,
+        isPublished: candidate ? candidate.isPublished !== false : false,
         isVerifiedByAdmin: candidate?.isVerifiedByAdmin === true,
         companyName: recruiter?.companyName || user.companyName || '',
         recruiterProfileId: recruiter?._id.toString(),

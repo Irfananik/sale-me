@@ -1,12 +1,18 @@
 'use server';
 
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
+import type { Document as MongoDocument } from 'mongodb';
 import { revalidatePath } from 'next/cache';
 import type { AdminMessageThreadItem, PlatformAnnouncementItem } from '@/types';
 import { requireRoleSession } from '@/lib/authGuard';
 import { connectDB } from '@/lib/db';
 import { AdminMessage } from '@/models/AdminMessage';
 import { PlatformAnnouncement } from '@/models/PlatformAnnouncement';
+import { sendUrgentSupportAlertEmail } from '@/lib/mailer';
+
+interface AdminEmailRecord extends MongoDocument {
+  email?: unknown;
+}
 
 interface RawSupportThread {
   _id: Types.ObjectId;
@@ -18,6 +24,7 @@ interface RawSupportThread {
   reason: string;
   initiatedBy?: 'admin' | 'user';
   status?: 'open' | 'resolved';
+  isUrgent?: boolean;
   isReadByUser: boolean;
   isReadByAdmin: boolean;
   replies: Array<{
@@ -53,6 +60,7 @@ function serializeThread(thread: RawSupportThread): AdminMessageThreadItem {
     reason: thread.reason,
     initiatedBy: thread.initiatedBy || 'admin',
     status: thread.status || 'open',
+    isUrgent: thread.isUrgent === true,
     isReadByUser: thread.isReadByUser,
     isReadByAdmin: thread.isReadByAdmin,
     replies: thread.replies.map((reply) => ({
@@ -169,6 +177,7 @@ export async function createUserSupportTicket(input: {
   reason: string;
   subject: string;
   message: string;
+  isUrgent?: boolean;
 }): Promise<{ success: boolean; error?: string }> {
   const { session, user } = await requireRoleSession(
     ['candidate', 'recruiter'],
@@ -179,13 +188,15 @@ export async function createUserSupportTicket(input: {
     !input ||
     typeof input.reason !== 'string' ||
     typeof input.subject !== 'string' ||
-    typeof input.message !== 'string'
+    typeof input.message !== 'string' ||
+    (input.isUrgent !== undefined && typeof input.isUrgent !== 'boolean')
   ) {
     return { success: false, error: 'Enter a category, subject, and message.' };
   }
   const reason = input.reason.trim();
   const subject = input.subject.trim();
   const message = input.message.trim();
+  const isUrgent = input.isUrgent === true;
   if (
     !SUPPORT_REASONS.includes(reason as (typeof SUPPORT_REASONS)[number]) ||
     !subject ||
@@ -200,7 +211,7 @@ export async function createUserSupportTicket(input: {
   }
 
   await connectDB();
-  await AdminMessage.create({
+  const ticket = await AdminMessage.create({
     userId: session.user.id,
     userName: session.user.name || session.user.email || 'Member',
     userEmail: session.user.email || '',
@@ -209,6 +220,7 @@ export async function createUserSupportTicket(input: {
     reason,
     initiatedBy: 'user',
     status: 'open',
+    isUrgent,
     isReadByUser: true,
     isReadByAdmin: false,
     replies: [
@@ -219,6 +231,44 @@ export async function createUserSupportTicket(input: {
       },
     ],
   });
+  if (reason === 'Report Suspicious Activity' || isUrgent) {
+    try {
+      const recipientSet = new Set<string>();
+      for (const email of (process.env.ADMIN_EMAILS ?? '').split(',')) {
+        const normalized = email.trim().toLowerCase();
+        if (normalized) recipientSet.add(normalized);
+      }
+
+      const database = mongoose.connection.db;
+      if (!database) {
+        throw new Error('MongoDB connection is not available.');
+      }
+      const activeAdmins = await database
+        .collection<AdminEmailRecord>('user')
+        .find(
+          { role: 'admin', status: { $ne: 'suspended' } },
+          { projection: { email: 1 } }
+        )
+        .toArray();
+      for (const admin of activeAdmins) {
+        const normalized = String(admin.email ?? '').trim().toLowerCase();
+        if (normalized) recipientSet.add(normalized);
+      }
+
+      await sendUrgentSupportAlertEmail({
+        userName: session.user.name || session.user.email || 'Member',
+        userEmail: session.user.email || '',
+        userRole,
+        reason,
+        subject,
+        message,
+        ticketId: ticket._id.toString(),
+        recipientEmails: Array.from(recipientSet),
+      });
+    } catch (err) {
+      console.error('[support-alert-email]', err);
+    }
+  }
   revalidatePath('/admin');
   revalidatePath('/candidate/support');
   revalidatePath('/recruiter/support');

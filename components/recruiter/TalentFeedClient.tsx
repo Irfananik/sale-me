@@ -289,17 +289,25 @@ export default function TalentFeedClient({
             </div>
           ) : (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
-              <p className="text-sm font-semibold text-slate-700">No matching candidates found</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Try adjusting your search keywords or skill filters.
-              </p>
-              <button
-                type="button"
-                onClick={handleReset}
-                className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
-                Clear Filters
-              </button>
+              {initialCandidates.length === 0 ? (
+                <p className="text-sm font-semibold text-slate-700">
+                  No published candidates yet. Check back soon.
+                </p>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-slate-700">No matching candidates found</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Try adjusting your search keywords or skill filters.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Clear Filters
+                  </button>
+                </>
+              )}
             </div>
           )}
         </section>

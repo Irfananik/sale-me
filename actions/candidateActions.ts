@@ -8,6 +8,7 @@ import { connectDB } from '@/lib/db';
 import { CandidateProfile } from '@/models/CandidateProfile';
 import { FeedbackNote } from '@/models/FeedbackNote';
 import { InterviewInvite } from '@/models/InterviewInvite';
+import { RecruiterProfile } from '@/models/RecruiterProfile';
 import { requireRoleSession } from '@/lib/authGuard';
 import {
   CandidateProfileData,
@@ -51,6 +52,7 @@ interface RawCandidateDoc {
   profileViewsCount?: number;
   feedbackCount?: number;
   invitationsCount?: number;
+  isVerifiedByAdmin?: boolean;
 }
 
 interface RawFeedbackDoc {
@@ -87,12 +89,21 @@ interface RawReplyDoc {
   createdAt: Date | string;
 }
 
-function serializeReplies(replies: RawReplyDoc[] | undefined): CommunicationReply[] {
+interface RawRecruiterVerification {
+  userId: string;
+  isVerifiedByAdmin?: boolean;
+}
+
+function serializeReplies(
+  replies: RawReplyDoc[] | undefined,
+  candidateIsVerified: boolean
+): CommunicationReply[] {
   return (replies || [])
     .map((reply) => ({
       id: reply._id.toString(),
       senderRole: reply.senderRole,
       senderName: reply.senderName,
+      ...(reply.senderRole === 'candidate' ? { candidateIsVerified } : {}),
       message: reply.message,
       createdAt: new Date(reply.createdAt).toISOString(),
     }))
@@ -130,6 +141,7 @@ function serializeCandidate(doc: RawCandidateDoc): CandidateProfileData {
   return {
     id: doc._id.toString(),
     fullName: doc.fullName || 'Unnamed Candidate',
+    isVerifiedByAdmin: doc.isVerifiedByAdmin === true,
     avatarUrl: doc.avatarUrl || '',
     headline: doc.headline || 'Software Developer',
     bio: doc.bio || '',
@@ -327,6 +339,23 @@ export async function getCandidateDashboardData(): Promise<CandidateDashboardDat
       .sort({ createdAt: -1 })
       .lean<RawInviteDoc[]>(),
   ]);
+  const recruiterIds = [
+    ...new Set([
+      ...rawFeedback.map((note) => note.recruiterId).filter((id): id is string => Boolean(id)),
+      ...rawInvites.map((invite) => invite.recruiterId).filter((id): id is string => Boolean(id)),
+    ]),
+  ];
+  const recruiterProfiles = recruiterIds.length
+    ? await RecruiterProfile.find({ userId: { $in: recruiterIds } })
+        .select('userId isVerifiedByAdmin')
+        .lean<RawRecruiterVerification[]>()
+    : [];
+  const recruiterVerificationById = new Map(
+    recruiterProfiles.map((profile) => [
+      profile.userId,
+      profile.isVerifiedByAdmin === true,
+    ])
+  );
 
   const feedback: FeedbackNoteItem[] = rawFeedback.map((note) => ({
     id: note._id.toString(),
@@ -335,9 +364,12 @@ export async function getCandidateDashboardData(): Promise<CandidateDashboardDat
     hiddenForCandidate: note.hiddenForCandidate,
     recruiterName: note.recruiterName || 'Recruiter',
     companyName: note.companyName || 'Hiring Partner',
+    isVerifiedByAdmin: note.recruiterId
+      ? recruiterVerificationById.get(note.recruiterId) === true
+      : false,
     comment: note.comment || '',
     createdAt: note.createdAt ? new Date(note.createdAt).toISOString() : '',
-    replies: serializeReplies(note.replies),
+    replies: serializeReplies(note.replies, candidate.isVerifiedByAdmin === true),
   }));
 
   const invitations: InterviewInviteItem[] = rawInvites.map((invite) => ({
@@ -346,12 +378,15 @@ export async function getCandidateDashboardData(): Promise<CandidateDashboardDat
     recruiterId: invite.recruiterId,
     hiddenForCandidate: invite.hiddenForCandidate,
     recruiterName: invite.recruiterName || 'Recruiter',
+    isVerifiedByAdmin: invite.recruiterId
+      ? recruiterVerificationById.get(invite.recruiterId) === true
+      : false,
     companyName: invite.companyName || 'Hiring Partner',
     jobRole: invite.jobRole || 'Software Engineer',
     message: invite.message || '',
     status: invite.status || 'pending',
     createdAt: invite.createdAt ? new Date(invite.createdAt).toISOString() : '',
-    replies: serializeReplies(invite.replies),
+    replies: serializeReplies(invite.replies, candidate.isVerifiedByAdmin === true),
   }));
 
   return {

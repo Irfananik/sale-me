@@ -16,6 +16,7 @@ import {
   formatProfessionalDateTime,
 } from '@/lib/formatDateTime';
 import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
+import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 type DeleteTarget =
   | { type: 'invite'; inviteId: string }
@@ -141,7 +142,7 @@ export default function InvitationsListClient({
     return (
       <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
         <p className="text-sm font-bold text-slate-800">
-          No interview invitations yet
+          No interview invitations yet.
         </p>
         <p className="mt-1 text-xs text-slate-500">
           When recruiters invite you to an interview from Talent Hub, invitations appear here in real time.
@@ -179,6 +180,13 @@ export default function InvitationsListClient({
                 <p className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-indigo-600">
                   <Building2 className="h-3.5 w-3.5" />
                   {invite.companyName} · Invited by {invite.recruiterName}
+                  {invite.isVerifiedByAdmin && (
+                    <VerifiedBadge
+                      role="recruiter"
+                      variant="icon"
+                      className="ml-1 inline-flex align-middle"
+                    />
+                  )}
                 </p>
               </div>
 
@@ -233,7 +241,16 @@ export default function InvitationsListClient({
                   >
                     <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold">
-                        {reply.senderName}
+                        {reply.senderRole === 'candidate' ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            {reply.senderName}
+                            {reply.candidateIsVerified && (
+                              <VerifiedBadge role="candidate" variant="icon" />
+                            )}
+                          </span>
+                        ) : (
+                          reply.senderName
+                        )}
                         <span className="ml-1 font-normal capitalize">({reply.senderRole})</span>
                       </span>
                       <div className="flex items-center gap-2">

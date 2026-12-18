@@ -8,6 +8,7 @@ import {
   getActiveRecruiterProfile,
   getRecruiterOverviewStats,
 } from '@/actions/recruiterActions';
+import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 function getInitials(name: string): string {
   return name
@@ -117,6 +118,9 @@ async function RecruiterOverviewContent({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-bold text-slate-900">{profile.fullName}</h2>
+              {profile.isVerifiedByAdmin && (
+                <VerifiedBadge role="recruiter" variant="pill" />
+              )}
               <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
                 {profile.companyName}
               </span>

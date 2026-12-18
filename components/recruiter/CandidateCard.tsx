@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { MapPin, Briefcase, MessageSquarePlus, Send } from 'lucide-react';
 import { CandidateProfileData } from '@/types';
+import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 interface CandidateCardProps {
   candidate: CandidateProfileData;
@@ -53,12 +54,17 @@ export default function CandidateCard({ candidate, onInviteClick }: CandidateCar
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <Link
-                href={`/recruiter/candidates/${candidate.id}`}
-                className="text-base font-bold text-slate-900 hover:text-indigo-600"
-              >
-                {candidate.fullName}
-              </Link>
+              <div className="flex items-center gap-1.5">
+                <Link
+                  href={`/recruiter/candidates/${candidate.id}`}
+                  className="text-base font-bold text-slate-900 hover:text-indigo-600"
+                >
+                  {candidate.fullName}
+                </Link>
+                {candidate.isVerifiedByAdmin && (
+                  <VerifiedBadge role="candidate" variant="icon" />
+                )}
+              </div>
               <p className="text-sm font-medium text-slate-600">{candidate.headline}</p>
             </div>
 

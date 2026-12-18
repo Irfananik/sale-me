@@ -106,7 +106,11 @@ async function RecruiterPipelineContent() {
               ))}
             </div>
           ) : (
-            <p className="mt-3 text-xs text-slate-500">No candidates in this stage.</p>
+            <p className="mt-3 text-xs text-slate-500">
+              {title === 'Pending Invite' && communications.invitations.length === 0
+                ? "You haven't sent any invitations yet."
+                : 'No candidates in this stage.'}
+            </p>
           )}
         </section>
       ))}
