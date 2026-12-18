@@ -94,6 +94,18 @@ export interface RecruiterProfileData {
   hiringFocus: string[];
 }
 
+export interface RecruiterPublicProfile {
+  userId: string;
+  fullName: string;
+  companyName: string;
+  companyWebsite?: string;
+  jobTitle: string;
+  location: string;
+  bio: string;
+  avatarUrl: string;
+  isVerifiedByAdmin: boolean;
+}
+
 export interface AdminProfileItem {
   userId: string;
   email: string;

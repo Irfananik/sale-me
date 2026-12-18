@@ -15,6 +15,7 @@ import {
   formatProfessionalDateTime,
 } from '@/lib/formatDateTime';
 import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
+import RecruiterProfileButton from '@/components/candidate/RecruiterProfileButton';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 type DeleteTarget =
@@ -148,14 +149,11 @@ export default function FeedbackListClient({
           <article key={note.id} className="rounded-lg border border-slate-100 bg-slate-50 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-800">
-                {note.recruiterName}{' '}
-                {note.isVerifiedByAdmin && (
-                  <VerifiedBadge
-                    role="recruiter"
-                    variant="icon"
-                    className="ml-1 inline-flex align-middle"
-                  />
-                )}{' '}
+                <RecruiterProfileButton
+                  recruiterUserId={note.recruiterId}
+                  recruiterName={note.recruiterName}
+                  isVerifiedByAdmin={note.isVerifiedByAdmin}
+                />{' '}
                 <span className="font-normal text-indigo-600">({note.companyName})</span>
               </span>
               <div className="flex items-center gap-2">

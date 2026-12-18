@@ -16,6 +16,7 @@ import {
   formatProfessionalDateTime,
 } from '@/lib/formatDateTime';
 import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
+import RecruiterProfileButton from '@/components/candidate/RecruiterProfileButton';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 type DeleteTarget =
@@ -179,14 +180,12 @@ export default function InvitationsListClient({
                 </h2>
                 <p className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-indigo-600">
                   <Building2 className="h-3.5 w-3.5" />
-                  {invite.companyName} · Invited by {invite.recruiterName}
-                  {invite.isVerifiedByAdmin && (
-                    <VerifiedBadge
-                      role="recruiter"
-                      variant="icon"
-                      className="ml-1 inline-flex align-middle"
-                    />
-                  )}
+                  {invite.companyName} · Invited by
+                  <RecruiterProfileButton
+                    recruiterUserId={invite.recruiterId}
+                    recruiterName={invite.recruiterName}
+                    isVerifiedByAdmin={invite.isVerifiedByAdmin}
+                  />
                 </p>
               </div>
 

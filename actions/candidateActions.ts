@@ -1,8 +1,9 @@
 'use server';
 
 import { headers } from 'next/headers';
-import type { Types } from 'mongoose';
+import mongoose, { type Types } from 'mongoose';
 import { revalidatePath } from 'next/cache';
+import type { Document as MongoDocument } from 'mongodb';
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import { CandidateProfile } from '@/models/CandidateProfile';
@@ -18,6 +19,7 @@ import {
   InterviewInviteItem,
   CommunicationReply,
   CommunicationSenderRole,
+  RecruiterPublicProfile,
 } from '@/types';
 
 interface RawCandidateDoc {
@@ -92,6 +94,23 @@ interface RawReplyDoc {
 interface RawRecruiterVerification {
   userId: string;
   isVerifiedByAdmin?: boolean;
+}
+
+interface RawRecruiterProfile {
+  userId: string;
+  fullName?: string;
+  companyName?: string;
+  companyWebsite?: string;
+  jobTitle?: string;
+  location?: string;
+  bio?: string;
+  avatarUrl?: string;
+  isVerifiedByAdmin?: boolean;
+}
+
+interface RecruiterAuthUser extends MongoDocument {
+  name?: string;
+  image?: string | null;
 }
 
 function serializeReplies(
@@ -393,6 +412,52 @@ export async function getCandidateDashboardData(): Promise<CandidateDashboardDat
     candidate,
     feedback,
     invitations,
+  };
+}
+
+export async function getRecruiterPublicProfile(
+  recruiterUserId: string
+): Promise<RecruiterPublicProfile | null> {
+  await requireRoleSession(['candidate', 'admin', 'recruiter']);
+  const userId = recruiterUserId.trim();
+  if (!userId) return null;
+
+  await connectDB();
+  const profile = await RecruiterProfile.findOne({ userId })
+    .select(
+      'userId fullName companyName companyWebsite jobTitle location bio avatarUrl isVerifiedByAdmin'
+    )
+    .lean<RawRecruiterProfile | null>();
+  if (!profile) return null;
+
+  let account: RecruiterAuthUser | null = null;
+  if (
+    (!profile.fullName?.trim() || !profile.avatarUrl?.trim()) &&
+    mongoose.Types.ObjectId.isValid(userId)
+  ) {
+    const database = mongoose.connection.db;
+    if (!database) {
+      throw new Error('MongoDB connection is not available.');
+    }
+
+    account = await database
+      .collection<RecruiterAuthUser>('user')
+      .findOne(
+        { _id: new mongoose.Types.ObjectId(userId) },
+        { projection: { name: 1, image: 1 } }
+      );
+  }
+
+  return {
+    userId: profile.userId,
+    fullName: profile.fullName?.trim() || account?.name?.trim() || 'Recruiter',
+    companyName: profile.companyName?.trim() || '',
+    companyWebsite: profile.companyWebsite?.trim() || undefined,
+    jobTitle: profile.jobTitle?.trim() || '',
+    location: profile.location?.trim() || '',
+    bio: profile.bio?.trim() || '',
+    avatarUrl: profile.avatarUrl?.trim() || account?.image || '',
+    isVerifiedByAdmin: profile.isVerifiedByAdmin === true,
   };
 }
 

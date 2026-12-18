@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { getCandidateDashboardData } from '@/actions/candidateActions';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
+import RecruiterProfileButton from '@/components/candidate/RecruiterProfileButton';
 
 const AVAILABILITY_LABELS: Record<string, { label: string; badge: string }> = {
   actively_looking: {
@@ -304,14 +305,12 @@ async function LiveCandidateOverview() {
                         </span>
                       </div>
                       <p className="text-xs font-medium text-indigo-600">
-                        {inv.companyName} · {inv.recruiterName}
-                        {inv.isVerifiedByAdmin && (
-                          <VerifiedBadge
-                            role="recruiter"
-                            variant="icon"
-                            className="ml-1 inline-flex align-middle"
-                          />
-                        )}
+                        {inv.companyName} ·{' '}
+                        <RecruiterProfileButton
+                          recruiterUserId={inv.recruiterId}
+                          recruiterName={inv.recruiterName}
+                          isVerifiedByAdmin={inv.isVerifiedByAdmin}
+                        />
                       </p>
                       <p className="mt-1 line-clamp-2 text-xs text-slate-600">
                         {inv.message}
@@ -348,14 +347,11 @@ async function LiveCandidateOverview() {
                       className="rounded-xl border border-slate-100 bg-slate-50/70 p-3"
                     >
                       <p className="text-xs font-bold text-slate-900">
-                        {note.recruiterName}{' '}
-                        {note.isVerifiedByAdmin && (
-                          <VerifiedBadge
-                            role="recruiter"
-                            variant="icon"
-                            className="ml-1 inline-flex align-middle"
-                          />
-                        )}{' '}
+                        <RecruiterProfileButton
+                          recruiterUserId={note.recruiterId}
+                          recruiterName={note.recruiterName}
+                          isVerifiedByAdmin={note.isVerifiedByAdmin}
+                        />{' '}
                         <span className="font-normal text-slate-500">
                           ({note.companyName})
                         </span>
