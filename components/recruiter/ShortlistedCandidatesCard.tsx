@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
+  ArrowUpDown,
   BookmarkCheck,
   CheckCircle2,
   Loader2,
@@ -23,6 +24,8 @@ interface ShortlistedCandidatesCardProps {
   candidates: ShortlistedCandidateItem[];
 }
 
+type ShortlistSortOption = 'newest' | 'verified' | 'uninvited';
+
 export default function ShortlistedCandidatesCard({
   candidates: initialCandidates,
 }: ShortlistedCandidatesCardProps) {
@@ -33,6 +36,7 @@ export default function ShortlistedCandidatesCard({
   );
   const [search, setSearch] = useState('');
   const [uninvitedOnly, setUninvitedOnly] = useState(false);
+  const [sortOption, setSortOption] = useState<ShortlistSortOption>('newest');
   const [noteStatus, setNoteStatus] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [inviteCandidate, setInviteCandidate] = useState<ShortlistedCandidateItem | null>(null);
@@ -43,7 +47,7 @@ export default function ShortlistedCandidatesCard({
 
   const filteredCandidates = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return candidates.filter((candidate) => {
+    const filtered = candidates.filter((candidate) => {
       const matchesSearch =
         !query ||
         candidate.fullName.toLowerCase().includes(query) ||
@@ -52,7 +56,23 @@ export default function ShortlistedCandidatesCard({
         (notes[candidate.candidateUserId] || '').toLowerCase().includes(query);
       return matchesSearch && (!uninvitedOnly || !candidate.hasInvited);
     });
-  }, [candidates, notes, search, uninvitedOnly]);
+    const savedTime = (candidate: ShortlistedCandidateItem) =>
+      new Date(candidate.savedAt).getTime() || 0;
+    return [...filtered].sort((left, right) => {
+      const newestFirst = savedTime(right) - savedTime(left);
+      if (sortOption === 'verified') {
+        return (
+          Number(Boolean(right.isVerifiedByAdmin)) -
+            Number(Boolean(left.isVerifiedByAdmin)) ||
+          newestFirst
+        );
+      }
+      if (sortOption === 'uninvited') {
+        return Number(left.hasInvited) - Number(right.hasInvited) || newestFirst;
+      }
+      return newestFirst;
+    });
+  }, [candidates, notes, search, sortOption, uninvitedOnly]);
 
   const handleRemove = (candidate: ShortlistedCandidateItem) => {
     setError('');
@@ -162,6 +182,19 @@ export default function ShortlistedCandidatesCard({
             </button>
           )}
         </div>
+        <label className="relative shrink-0">
+          <ArrowUpDown className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+          <select
+            aria-label="Sort shortlisted candidates"
+            value={sortOption}
+            onChange={(event) => setSortOption(event.target.value as ShortlistSortOption)}
+            className="h-full min-h-9 appearance-none rounded-lg border border-slate-300 bg-white py-2 pr-7 pl-8 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
+          >
+            <option value="newest">Sort: Newest Saved</option>
+            <option value="verified">Sort: Verified First</option>
+            <option value="uninvited">Sort: Uninvited First</option>
+          </select>
+        </label>
         <button
           type="button"
           aria-pressed={uninvitedOnly}

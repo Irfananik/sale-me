@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import Image from 'next/image';
 import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
@@ -316,6 +317,16 @@ async function LiveCandidateOverview() {
                         </span>
                       </div>
                       <p className="text-xs font-medium text-indigo-600">
+                        {inv.companyLogoUrl && (
+                          <Image
+                            src={inv.companyLogoUrl}
+                            alt=""
+                            width={18}
+                            height={18}
+                            unoptimized
+                            className="mr-1 inline-block h-[18px] w-[18px] rounded border border-slate-200 bg-white object-contain p-0.5 align-middle"
+                          />
+                        )}
                         {inv.companyName} ·{' '}
                         <RecruiterProfileButton
                           recruiterUserId={inv.recruiterId}

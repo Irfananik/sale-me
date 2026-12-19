@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import { CheckCircle2, XCircle, Clock, Building2, Trash2 } from 'lucide-react';
 import type { InterviewInviteItem } from '@/types';
 import { respondToInterviewInvite } from '@/actions/candidateActions';
@@ -180,6 +181,16 @@ export default function InvitationsListClient({
                 </h2>
                 <p className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-indigo-600">
                   <Building2 className="h-3.5 w-3.5" />
+                  {invite.companyLogoUrl && (
+                    <Image
+                      src={invite.companyLogoUrl}
+                      alt=""
+                      width={20}
+                      height={20}
+                      unoptimized
+                      className="h-5 w-5 rounded border border-slate-200 bg-white object-contain p-0.5"
+                    />
+                  )}
                   {invite.companyName} · Invited by
                   <RecruiterProfileButton
                     recruiterUserId={invite.recruiterId}

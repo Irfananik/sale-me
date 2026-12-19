@@ -45,6 +45,7 @@ export interface InterviewInviteItem {
   recruiterId?: string;
   hiddenForCandidate?: boolean;
   companyName: string;
+  companyLogoUrl?: string;
   recruiterName: string;
   isVerifiedByAdmin?: boolean;
   jobRole: string;
@@ -131,6 +132,7 @@ export interface RecruiterProfileData {
   fullName: string;
   isVerifiedByAdmin?: boolean;
   avatarUrl: string;
+  companyLogoUrl: string;
   companyName: string;
   companyWebsite: string;
   jobTitle: string;
@@ -143,6 +145,7 @@ export interface RecruiterPublicProfile {
   userId: string;
   fullName: string;
   companyName: string;
+  companyLogoUrl?: string;
   companyWebsite?: string;
   jobTitle: string;
   location: string;
@@ -203,6 +206,7 @@ export interface AdminInvitationOverviewItem {
   recruiterName: string;
   recruiterEmail: string;
   companyName: string;
+  companyLogoUrl?: string;
   candidateName: string;
   candidateEmail: string;
   jobTitle: string;

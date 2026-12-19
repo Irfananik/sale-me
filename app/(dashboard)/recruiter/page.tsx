@@ -124,7 +124,17 @@ async function RecruiterOverviewContent({
               {profile.isVerifiedByAdmin && (
                 <VerifiedBadge role="recruiter" variant="pill" />
               )}
-              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+                {profile.companyLogoUrl && (
+                  <Image
+                    src={profile.companyLogoUrl}
+                    alt=""
+                    width={20}
+                    height={20}
+                    unoptimized
+                    className="h-5 w-5 rounded-full border border-white bg-white object-contain p-0.5"
+                  />
+                )}
                 {profile.companyName}
               </span>
             </div>

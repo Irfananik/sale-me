@@ -17,65 +17,13 @@ import {
   Loader2,
 } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
+import { compressImageFile, getDataUrlByteSize } from '@/lib/imageCompressor';
 import { CandidateProfileData, EducationItem, WorkHistoryItem } from '@/types';
 import { updateCandidateProfile } from '@/actions/candidateActions';
 import type { FeaturedProjectData } from '@/types';
 
 interface CandidateProfileFormProps {
   initialData: CandidateProfileData;
-}
-
-const MAX_PHOTO_SIZE_BYTES = 100 * 1024; // 100 KB (102,400 bytes)
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
-function getDataUrlByteSize(dataUrl: string): number | null {
-  const base64 = dataUrl.split(',')[1];
-  if (!base64) return null;
-  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
-  return Math.floor((base64.length * 3) / 4) - padding;
-}
-
-async function compressProjectImage(
-  file: File
-): Promise<{ dataUrl: string; sizeBytes: number }> {
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const image = new window.Image();
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new Error('Could not read the selected image.'));
-      image.src = objectUrl;
-    });
-
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Image compression is not available in this browser.');
-
-    const startingScale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
-    let width = Math.max(1, Math.round(image.naturalWidth * startingScale));
-    let height = Math.max(1, Math.round(image.naturalHeight * startingScale));
-
-    for (let attempt = 0; attempt < 15; attempt += 1) {
-      canvas.width = width;
-      canvas.height = height;
-      context.clearRect(0, 0, width, height);
-      context.drawImage(image, 0, 0, width, height);
-
-      const quality = Math.max(0.4, 0.86 - attempt * 0.04);
-      const dataUrl = canvas.toDataURL('image/webp', quality);
-      const sizeBytes = getDataUrlByteSize(dataUrl);
-      if (sizeBytes !== null && sizeBytes < MAX_PHOTO_SIZE_BYTES) {
-        return { dataUrl, sizeBytes };
-      }
-
-      width = Math.max(1, Math.floor(width * 0.82));
-      height = Math.max(1, Math.floor(height * 0.82));
-    }
-
-    throw new Error('The image could not be compressed below 100 KB. Choose a smaller image.');
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
 }
 
 function getInitials(name: string): string {
@@ -89,8 +37,11 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
   const router = useRouter();
   const [fullName, setFullName] = useState(initialData.fullName);
   const [avatarUrl, setAvatarUrl] = useState(initialData.avatarUrl || '');
+  const [avatarSize, setAvatarSize] = useState<number | null>(
+    getDataUrlByteSize(initialData.avatarUrl || '')
+  );
+  const [isPhotoOptimizing, setIsPhotoOptimizing] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const [photoMeta, setPhotoMeta] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [headline, setHeadline] = useState(initialData.headline);
   const [bio, setBio] = useState(initialData.bio);
@@ -117,6 +68,7 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
     }
   );
   const [featuredImageError, setFeaturedImageError] = useState<string | null>(null);
+  const [isFeaturedImageOptimizing, setIsFeaturedImageOptimizing] = useState(false);
   const [featuredImageSize, setFeaturedImageSize] = useState<number | null>(
     initialData.featuredProject?.imageUrl
       ? getDataUrlByteSize(initialData.featuredProject.imageUrl)
@@ -125,39 +77,33 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
   const [savedNotice, setSavedNotice] = useState(false);
   const [isPending, startTransition] = useTransition();
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handlePhotoChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
     setPhotoError(null);
     setSubmitError(null);
 
     if (!file) return;
 
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      e.target.value = '';
-      setPhotoError('Please choose a JPG, PNG, or WebP image file.');
-      return;
+    setIsPhotoOptimizing(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: 512,
+        fallbackDimension: 320,
+        maxBytes: 100 * 1024,
+      });
+      setAvatarUrl(compressed.dataUrl);
+      setAvatarSize(compressed.sizeBytes);
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message : 'Could not optimize this photo.');
+    } finally {
+      setIsPhotoOptimizing(false);
     }
-
-    if (file.size >= MAX_PHOTO_SIZE_BYTES) {
-      e.target.value = '';
-      const sizeKb = (file.size / 1024).toFixed(1);
-      setPhotoError(`Photo is ${sizeKb} KB. It must be less than 100 KB.`);
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setAvatarUrl(reader.result);
-        setPhotoMeta(`${file.name} (${(file.size / 1024).toFixed(1)} KB)`);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleRemovePhoto = () => {
     setAvatarUrl('');
-    setPhotoMeta(null);
+    setAvatarSize(null);
     setPhotoError(null);
   };
 
@@ -170,19 +116,21 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
     setSubmitError(null);
     if (!file) return;
 
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      setFeaturedImageError('Please choose a JPG, PNG, or WebP image file.');
-      return;
-    }
-
+    setIsFeaturedImageOptimizing(true);
     try {
-      const compressed = await compressProjectImage(file);
+      const compressed = await compressImageFile(file, {
+        maxDimension: 960,
+        fallbackDimension: 640,
+        maxBytes: 100 * 1024,
+      });
       setFeaturedProject((current) => ({ ...current, imageUrl: compressed.dataUrl }));
       setFeaturedImageSize(compressed.sizeBytes);
     } catch (error) {
       setFeaturedImageError(
         error instanceof Error ? error.message : 'Could not compress the selected image.'
       );
+    } finally {
+      setIsFeaturedImageOptimizing(false);
     }
   };
 
@@ -267,7 +215,13 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (photoError || featuredImageError || isPending) return;
+    if (
+      photoError ||
+      featuredImageError ||
+      isPhotoOptimizing ||
+      isFeaturedImageOptimizing ||
+      isPending
+    ) return;
 
     setSubmitError(null);
 
@@ -304,6 +258,7 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
           if (saved) {
             setFullName(saved.fullName);
             setAvatarUrl(saved.avatarUrl || '');
+            setAvatarSize(getDataUrlByteSize(saved.avatarUrl || ''));
             setHeadline(saved.headline);
             setBio(saved.bio);
             setLocation(saved.location);
@@ -382,10 +337,10 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
                 <Upload className="h-3.5 w-3.5 text-indigo-600" />
-                <span>Choose Photo (&lt; 100 KB)</span>
+                <span>Choose Photo (100 KB max)</span>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/png,image/jpeg,image/webp"
                   onChange={handlePhotoChange}
                   className="hidden"
                 />
@@ -403,8 +358,15 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
               )}
             </div>
 
-            {photoMeta && !photoError && (
-              <p className="text-xs font-medium text-emerald-700">Selected: {photoMeta}</p>
+            {isPhotoOptimizing && (
+              <p role="status" className="text-xs font-medium text-indigo-600">
+                Optimizing photo...
+              </p>
+            )}
+            {avatarUrl && avatarSize !== null && !photoError && (
+              <p className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                Optimized • {(avatarSize / 1024).toFixed(1)} KB
+              </p>
             )}
 
             {photoError && (
@@ -596,7 +558,7 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
           </div>
           <div className="sm:col-span-2">
             <label className="block text-xs font-semibold text-slate-700">
-              Project Preview Image (&lt; 100 KB)
+              Project Preview Image (100 KB max)
             </label>
             <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-start">
               {featuredProject.imageUrl ? (
@@ -630,9 +592,14 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
                     Remove image
                   </button>
                 )}
+                {isFeaturedImageOptimizing && (
+                  <p role="status" className="text-xs font-medium text-indigo-600">
+                    Optimizing image...
+                  </p>
+                )}
                 {featuredImageSize !== null && !featuredImageError && (
-                  <p className="text-xs font-medium text-slate-600">
-                    Preview size: {(featuredImageSize / 1024).toFixed(1)} KB
+                  <p className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                    Optimized • {(featuredImageSize / 1024).toFixed(1)} KB
                   </p>
                 )}
                 {featuredImageError && (
@@ -1055,7 +1022,13 @@ export default function CandidateProfileForm({ initialData }: CandidateProfileFo
       <div className="flex justify-end">
         <button
           type="submit"
-          disabled={isPending || Boolean(photoError) || Boolean(featuredImageError)}
+          disabled={
+            isPending ||
+            isPhotoOptimizing ||
+            isFeaturedImageOptimizing ||
+            Boolean(photoError) ||
+            Boolean(featuredImageError)
+          }
           className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isPending ? (

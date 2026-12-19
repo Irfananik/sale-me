@@ -12,6 +12,7 @@ import { FeedbackNote } from '@/models/FeedbackNote';
 import { InterviewInvite } from '@/models/InterviewInvite';
 import { RecruiterProfile } from '@/models/RecruiterProfile';
 import { formatLatestEducation } from '@/lib/profileSummary';
+import { validateDataUrlImage } from '@/lib/validateDataUrlImage';
 import type {
   CandidateProfileData,
   CommunicationReply,
@@ -52,6 +53,7 @@ export interface RecruiterOverviewStats {
 export interface UpdateRecruiterProfileInput {
   fullName: string;
   avatarUrl?: string;
+  companyLogoUrl?: string;
   companyName: string;
   companyWebsite?: string;
   jobTitle: string;
@@ -175,6 +177,7 @@ interface RawRecruiterProfile {
   userId: string;
   fullName: string;
   avatarUrl?: string;
+  companyLogoUrl?: string;
   companyName: string;
   companyWebsite?: string;
   jobTitle?: string;
@@ -232,6 +235,7 @@ function serializeRecruiterProfile(
     fullName: profile.fullName,
     isVerifiedByAdmin: profile.isVerifiedByAdmin === true,
     avatarUrl: profile.avatarUrl || '',
+    companyLogoUrl: profile.companyLogoUrl || '',
     companyName: profile.companyName,
     companyWebsite: profile.companyWebsite || '',
     jobTitle: profile.jobTitle || 'Technical Recruiter',
@@ -239,6 +243,23 @@ function serializeRecruiterProfile(
     bio: profile.bio || '',
     hiringFocus: profile.hiringFocus || [],
   };
+}
+
+function isValidRecruiterImage(value: string): { valid: boolean; tooLarge?: boolean } {
+  const trimmed = value.trim();
+  if (!trimmed) return { valid: true };
+  if (trimmed.startsWith('data:')) {
+    const result = validateDataUrlImage(trimmed);
+    return { valid: result.valid, tooLarge: result.tooLarge };
+  }
+  try {
+    const url = new URL(trimmed);
+    return {
+      valid: (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname),
+    };
+  } catch {
+    return { valid: false };
+  }
 }
 
 function mapCandidateDoc(doc: RawCandidateDoc): CandidateProfileData {
@@ -909,8 +930,34 @@ export async function updateRecruiterProfile(
     const fullName = payload.fullName.trim();
     const companyName = payload.companyName.trim();
     const companyWebsite = (payload.companyWebsite || '').trim();
+    if (
+      (payload.avatarUrl !== undefined && typeof payload.avatarUrl !== 'string') ||
+      (payload.companyLogoUrl !== undefined && typeof payload.companyLogoUrl !== 'string')
+    ) {
+      return { success: false, error: 'Profile images must be valid image values.' };
+    }
+    const avatarUrl = payload.avatarUrl?.trim() || '';
+    const companyLogoUrl = payload.companyLogoUrl?.trim() || '';
     if (!fullName || !companyName) {
       return { success: false, error: 'Full name and company name are required.' };
+    }
+    const avatarValidation = isValidRecruiterImage(avatarUrl);
+    if (!avatarValidation.valid) {
+      return {
+        success: false,
+        error: avatarValidation.tooLarge
+          ? 'Profile photo must be 100 KB or smaller.'
+          : 'Profile photo must be a supported image or an HTTP/HTTPS image URL.',
+      };
+    }
+    const logoValidation = isValidRecruiterImage(companyLogoUrl);
+    if (!logoValidation.valid) {
+      return {
+        success: false,
+        error: logoValidation.tooLarge
+          ? 'Company logo must be 100 KB or smaller.'
+          : 'Company logo must be a supported image or an HTTP/HTTPS image URL.',
+      };
     }
     if (companyWebsite) {
       try {
@@ -930,7 +977,8 @@ export async function updateRecruiterProfile(
         $setOnInsert: { userId: session.user.id },
         $set: {
           fullName,
-          avatarUrl: payload.avatarUrl ?? '',
+          avatarUrl,
+          companyLogoUrl,
           companyName,
           companyWebsite,
           jobTitle: payload.jobTitle.trim() || 'Technical Recruiter',
@@ -950,13 +998,16 @@ export async function updateRecruiterProfile(
       headers: await headers(),
       body: {
         name: fullName,
-        image: payload.avatarUrl ?? '',
+        image: avatarUrl,
         companyName,
       },
     });
 
     revalidatePath('/', 'layout');
     revalidatePath('/recruiter/profile');
+    revalidatePath('/candidate');
+    revalidatePath('/candidate/invitations');
+    revalidatePath('/recruiter/candidates/[id]', 'page');
     return { success: true, profile: serializeRecruiterProfile(profile) };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to save recruiter profile.';

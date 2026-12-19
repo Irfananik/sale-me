@@ -4,6 +4,7 @@ export interface IRecruiterProfile extends Document {
   userId: string;
   fullName: string;
   avatarUrl: string;
+  companyLogoUrl: string;
   companyName: string;
   companyWebsite: string;
   jobTitle: string;
@@ -37,6 +38,7 @@ const RecruiterProfileSchema = new Schema<IRecruiterProfile>(
     userId: { type: String, required: true, unique: true, index: true },
     fullName: { type: String, required: true, trim: true },
     avatarUrl: { type: String, default: '' },
+    companyLogoUrl: { type: String, default: '' },
     companyName: { type: String, required: true, trim: true },
     companyWebsite: { type: String, default: '' },
     jobTitle: { type: String, default: 'Technical Recruiter' },

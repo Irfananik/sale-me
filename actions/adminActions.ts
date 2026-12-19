@@ -24,6 +24,7 @@ import { auth } from '@/lib/auth';
 import { requireRoleSession } from '@/lib/authGuard';
 import { connectDB } from '@/lib/db';
 import { isPersonalEmailAddress } from '@/lib/emailDomains';
+import { validateDataUrlImage } from '@/lib/validateDataUrlImage';
 import { sendOtpEmail } from '@/lib/mailer';
 import { AdminLog } from '@/models/AdminLog';
 import { AdminMessage } from '@/models/AdminMessage';
@@ -60,6 +61,7 @@ interface RawRecruiterProfile {
   _id: Types.ObjectId;
   userId: string;
   companyName?: string;
+  companyLogoUrl?: string;
   isVerifiedByAdmin?: boolean;
 }
 
@@ -246,7 +248,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       .lean<RawCandidateProfile[]>(),
     recruiterUserIds.length
       ? RecruiterProfile.find({ userId: { $in: recruiterUserIds } })
-          .select('_id userId companyName isVerifiedByAdmin')
+          .select('_id userId companyName companyLogoUrl isVerifiedByAdmin')
           .lean<RawRecruiterProfile[]>()
       : Promise.resolve([] as RawRecruiterProfile[]),
     InterviewInvite.find().sort({ createdAt: -1 }).lean<RawInterviewInvite[]>(),
@@ -332,11 +334,17 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         (user) =>
           user.name?.trim().toLowerCase() === invite.recruiterName?.trim().toLowerCase()
       );
+    const recruiterProfile = recruiterProfiles.find(
+      (profile) =>
+        profile.userId === invite.recruiterId ||
+        profile._id.toString() === invite.recruiterId
+    );
     return {
       id: invite._id.toString(),
       recruiterName: recruiterUser?.name || invite.recruiterName || 'Recruiter',
       recruiterEmail: recruiterUser?.email || '',
       companyName: invite.companyName || '',
+      companyLogoUrl: recruiterProfile?.companyLogoUrl || '',
       candidateName: candidate?.fullName || 'Candidate unavailable',
       candidateEmail: candidateUser?.email || '',
       jobTitle: invite.jobRole || 'Software Engineer',
@@ -400,15 +408,17 @@ export async function updateAdminProfile(payload: {
   if (!fullName || fullName.length > 120 || !jobTitle || jobTitle.length > 120 || bio.length > 2000) {
     return { success: false, error: 'Enter valid profile details.' };
   }
-  if (
-    avatarUrl.length > 200_000 ||
-    (avatarUrl.startsWith('data:') &&
-      (!/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(avatarUrl) ||
-        Buffer.byteLength(avatarUrl, 'utf8') > 140_000))
-  ) {
-    return { success: false, error: 'Choose a supported image smaller than 100 KB.' };
-  }
-  if (avatarUrl && !avatarUrl.startsWith('data:')) {
+  if (avatarUrl.startsWith('data:')) {
+    const validation = validateDataUrlImage(avatarUrl);
+    if (!validation.valid) {
+      return {
+        success: false,
+        error: validation.tooLarge
+          ? 'Profile photo must be 100 KB or smaller.'
+          : 'Choose a supported PNG, JPG, or WebP profile photo.',
+      };
+    }
+  } else if (avatarUrl) {
     try {
       const avatarUrlObject = new URL(avatarUrl);
       if (avatarUrlObject.protocol !== 'https:' && avatarUrlObject.protocol !== 'http:') {

@@ -43,6 +43,7 @@ import {
 } from '@/actions/adminActions';
 import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
 import { authClient } from '@/lib/auth-client';
+import { compressImageFile, getDataUrlByteSize } from '@/lib/imageCompressor';
 import {
   formatProfessionalDateTime,
   formatRelativeTime,
@@ -163,6 +164,10 @@ export default function AdminDashboardClient({
   const [profileJobTitle, setProfileJobTitle] = useState(currentAdmin.jobTitle);
   const [profileBio, setProfileBio] = useState(currentAdmin.bio);
   const [profileAvatar, setProfileAvatar] = useState(currentAdmin.avatarUrl);
+  const [profileAvatarSize, setProfileAvatarSize] = useState<number | null>(
+    getDataUrlByteSize(currentAdmin.avatarUrl)
+  );
+  const [isProfilePhotoOptimizing, setIsProfilePhotoOptimizing] = useState(false);
   const [showAdminOtp, setShowAdminOtp] = useState(false);
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
@@ -368,24 +373,23 @@ export default function AdminDashboardClient({
 
   const handleProfileImage = async (file?: File) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setActionError('Choose an image file for the administrator photo.');
-      return;
+    setActionError(null);
+    setIsProfilePhotoOptimizing(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: 512,
+        fallbackDimension: 320,
+        maxBytes: 100 * 1024,
+      });
+      setProfileAvatar(compressed.dataUrl);
+      setProfileAvatarSize(compressed.sizeBytes);
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Could not optimize the administrator photo.'
+      );
+    } finally {
+      setIsProfilePhotoOptimizing(false);
     }
-    if (file.size >= 100 * 1024) {
-      setActionError('Profile photos must be smaller than 100 KB.');
-      return;
-    }
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () =>
-        typeof reader.result === 'string'
-          ? resolve(reader.result)
-          : reject(new Error('Unable to read the selected image.'));
-      reader.onerror = () => reject(new Error('Unable to read the selected image.'));
-      reader.readAsDataURL(file);
-    });
-    setProfileAvatar(dataUrl);
   };
 
   const saveAdminProfile = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -1060,7 +1064,19 @@ export default function AdminDashboardClient({
                   </td>
                   <td className="px-4 py-3">
                     <p className="font-medium text-slate-800">{invitation.jobTitle}</p>
-                    <p className="text-xs text-slate-500">{invitation.companyName}</p>
+                    <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                      {invitation.companyLogoUrl && (
+                        <Image
+                          src={invitation.companyLogoUrl}
+                          alt=""
+                          width={20}
+                          height={20}
+                          unoptimized
+                          className="h-5 w-5 rounded border border-slate-200 bg-white object-contain p-0.5"
+                        />
+                      )}
+                      {invitation.companyName}
+                    </p>
                   </td>
                   <td className="px-4 py-3">
                     <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold capitalize text-slate-700">
@@ -1420,14 +1436,20 @@ export default function AdminDashboardClient({
               <div className="flex items-center gap-4">
                 <Avatar name={profileName} src={profileAvatar} size={64} />
                 <div className="space-y-2">
-                  <button type="button" onClick={() => fileInputRef.current?.click()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Upload photo (&lt; 100 KB)</button>
-                  {profileAvatar && <button type="button" onClick={() => setProfileAvatar('')} className="ml-2 text-xs font-semibold text-rose-600 hover:underline">Remove</button>}
+                  <button type="button" onClick={() => fileInputRef.current?.click()} disabled={isProfilePhotoOptimizing} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Upload photo</button>
+                  {profileAvatar && <button type="button" onClick={() => { setProfileAvatar(''); setProfileAvatarSize(null); }} className="ml-2 text-xs font-semibold text-rose-600 hover:underline">Remove</button>}
+                  {isProfilePhotoOptimizing && <p role="status" className="mt-2 text-xs font-medium text-indigo-600">Optimizing photo...</p>}
+                  {profileAvatar && profileAvatarSize !== null && <p className="mt-2 inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">Optimized • {(profileAvatarSize / 1024).toFixed(1)} KB</p>}
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp"
                     className="hidden"
-                    onChange={(event) => void handleProfileImage(event.target.files?.[0]).catch((error: unknown) => setActionError(error instanceof Error ? error.message : 'Unable to read the selected image.'))}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.currentTarget.value = '';
+                      void handleProfileImage(file);
+                    }}
                   />
                 </div>
               </div>
@@ -1445,7 +1467,7 @@ export default function AdminDashboardClient({
               </label>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setShowProfileEditor(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
-                <button type="submit" disabled={isSubmitting} className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{isSubmitting ? 'Saving...' : 'Save Profile'}</button>
+                <button type="submit" disabled={isSubmitting || isProfilePhotoOptimizing} className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{isSubmitting ? 'Saving...' : 'Save Profile'}</button>
               </div>
             </form>
           </section>

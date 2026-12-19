@@ -12,6 +12,7 @@ import { InterviewInvite } from '@/models/InterviewInvite';
 import { RecruiterProfile } from '@/models/RecruiterProfile';
 import { requireRoleSession } from '@/lib/authGuard';
 import { formatLatestEducation } from '@/lib/profileSummary';
+import { validateDataUrlImage } from '@/lib/validateDataUrlImage';
 import {
   CandidateProfileData,
   EducationItem,
@@ -106,6 +107,7 @@ interface RawReplyDoc {
 interface RawRecruiterVerification {
   userId: string;
   isVerifiedByAdmin?: boolean;
+  companyLogoUrl?: string;
 }
 
 interface RawRecruiterProfile {
@@ -117,6 +119,7 @@ interface RawRecruiterProfile {
   location?: string;
   bio?: string;
   avatarUrl?: string;
+  companyLogoUrl?: string;
   isVerifiedByAdmin?: boolean;
 }
 
@@ -293,22 +296,14 @@ function isHttpUrlOrEmpty(value: string): boolean {
   }
 }
 
-function isValidProjectImage(value: string): { valid: boolean; tooLarge?: boolean } {
+function validateImageValue(value: string): { valid: boolean; tooLarge?: boolean } {
   const trimmed = value.trim();
   if (!trimmed) return { valid: true };
-  if (!trimmed.startsWith('data:')) {
-    return { valid: isHttpUrlOrEmpty(trimmed) };
+  if (trimmed.startsWith('data:')) {
+    const result = validateDataUrlImage(trimmed);
+    return { valid: result.valid, tooLarge: result.tooLarge };
   }
-
-  const match = /^data:image\/[a-zA-Z0-9.+-]+;base64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/.exec(trimmed);
-  if (!match || !match[1]) return { valid: false };
-
-  const decoded = Buffer.from(match[1], 'base64');
-  if (decoded.toString('base64') !== match[1]) return { valid: false };
-  return {
-    valid: decoded.byteLength <= 100 * 1024,
-    tooLarge: decoded.byteLength > 100 * 1024,
-  };
+  return { valid: isHttpUrlOrEmpty(trimmed) };
 }
 
 export async function updateCandidateProfile(
@@ -338,6 +333,7 @@ export async function updateCandidateProfile(
     if (
       typeof payload.portfolioUrl !== 'string' ||
       typeof payload.resumeUrl !== 'string' ||
+      (payload.avatarUrl !== undefined && typeof payload.avatarUrl !== 'string') ||
       !payload.featuredProject ||
       typeof payload.featuredProject.title !== 'string' ||
       typeof payload.featuredProject.description !== 'string' ||
@@ -361,6 +357,7 @@ export async function updateCandidateProfile(
     const portfolioUrl = payload.portfolioUrl.trim();
     const resumeUrl = payload.resumeUrl.trim();
     const githubUrl = payload.featuredProject.githubUrl.trim();
+    const avatarUrl = payload.avatarUrl?.trim() || '';
     if (
       !isHttpUrlOrEmpty(portfolioUrl) ||
       !isHttpUrlOrEmpty(resumeUrl) ||
@@ -372,7 +369,17 @@ export async function updateCandidateProfile(
       };
     }
 
-    const projectImage = isValidProjectImage(payload.featuredProject.imageUrl);
+    const avatarImage = validateImageValue(avatarUrl);
+    if (!avatarImage.valid) {
+      return {
+        success: false,
+        error: avatarImage.tooLarge
+          ? 'Profile photo must be 100 KB or smaller.'
+          : 'Profile photo must be a supported image or an HTTP/HTTPS image URL.',
+      };
+    }
+
+    const projectImage = validateImageValue(payload.featuredProject.imageUrl);
     if (projectImage.tooLarge) {
       return {
         success: false,
@@ -445,7 +452,7 @@ export async function updateCandidateProfile(
         $set: {
           userId: existing.userId || session.user.id,
           fullName: payload.fullName.trim(),
-          avatarUrl: payload.avatarUrl ?? '',
+          avatarUrl,
           headline: payload.headline.trim(),
           bio: (payload.bio || '').trim(),
           skills: payload.skills.map((s) => s.trim()).filter(Boolean),
@@ -490,7 +497,7 @@ export async function updateCandidateProfile(
         headers: await headers(),
         body: {
           name: payload.fullName.trim(),
-          image: payload.avatarUrl ?? '',
+          image: avatarUrl,
         },
       });
     }
@@ -538,7 +545,7 @@ export async function getCandidateDashboardData(): Promise<CandidateDashboardDat
   ];
   const recruiterProfiles = recruiterIds.length
     ? await RecruiterProfile.find({ userId: { $in: recruiterIds } })
-        .select('userId isVerifiedByAdmin')
+        .select('userId isVerifiedByAdmin companyLogoUrl')
         .lean<RawRecruiterVerification[]>()
     : [];
   const recruiterVerificationById = new Map(
@@ -546,6 +553,9 @@ export async function getCandidateDashboardData(): Promise<CandidateDashboardDat
       profile.userId,
       profile.isVerifiedByAdmin === true,
     ])
+  );
+  const recruiterLogoById = new Map(
+    recruiterProfiles.map((profile) => [profile.userId, profile.companyLogoUrl || ''])
   );
 
   const feedback: FeedbackNoteItem[] = rawFeedback.map((note) => ({
@@ -573,6 +583,9 @@ export async function getCandidateDashboardData(): Promise<CandidateDashboardDat
       ? recruiterVerificationById.get(invite.recruiterId) === true
       : false,
     companyName: invite.companyName || 'Hiring Partner',
+    companyLogoUrl: invite.recruiterId
+      ? recruiterLogoById.get(invite.recruiterId) || ''
+      : '',
     jobRole: invite.jobRole || 'Software Engineer',
     message: invite.message || '',
     status: invite.status || 'pending',
@@ -597,7 +610,7 @@ export async function getRecruiterPublicProfile(
   await connectDB();
   const profile = await RecruiterProfile.findOne({ userId })
     .select(
-      'userId fullName companyName companyWebsite jobTitle location bio avatarUrl isVerifiedByAdmin'
+      'userId fullName companyName companyLogoUrl companyWebsite jobTitle location bio avatarUrl isVerifiedByAdmin'
     )
     .lean<RawRecruiterProfile | null>();
   if (!profile) return null;
@@ -624,6 +637,7 @@ export async function getRecruiterPublicProfile(
     userId: profile.userId,
     fullName: profile.fullName?.trim() || account?.name?.trim() || 'Recruiter',
     companyName: profile.companyName?.trim() || '',
+    companyLogoUrl: profile.companyLogoUrl?.trim() || '',
     companyWebsite: profile.companyWebsite?.trim() || undefined,
     jobTitle: profile.jobTitle?.trim() || '',
     location: profile.location?.trim() || '',

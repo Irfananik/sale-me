@@ -136,7 +136,17 @@ export function RecruiterLeftSidebar({
           <div className="min-w-0">
             <h2 className="truncate text-sm font-bold text-slate-900">{displayName}</h2>
             <p className="truncate text-xs text-slate-600">{jobTitle}</p>
-            <span className="mt-1 inline-flex max-w-full truncate rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+            <span className="mt-1 inline-flex max-w-full items-center gap-1 truncate rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+              {recruiterProfile?.companyLogoUrl && (
+                <Image
+                  src={recruiterProfile.companyLogoUrl}
+                  alt=""
+                  width={16}
+                  height={16}
+                  unoptimized
+                  className="h-4 w-4 rounded-full border border-white bg-white object-contain p-0.5"
+                />
+              )}
               {displayCompanyName}
             </span>
           </div>

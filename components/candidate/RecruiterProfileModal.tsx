@@ -180,7 +180,17 @@ export default function RecruiterProfileModal({
                     <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                       Company
                     </dt>
-                    <dd className="mt-0.5 font-medium text-slate-800">
+                    <dd className="mt-0.5 flex items-center gap-2 font-medium text-slate-800">
+                      {profile.companyLogoUrl && (
+                        <Image
+                          src={profile.companyLogoUrl}
+                          alt=""
+                          width={28}
+                          height={28}
+                          unoptimized
+                          className="h-7 w-7 rounded-md border border-slate-200 bg-white object-contain p-0.5"
+                        />
+                      )}
                       {profile.companyName || 'Not provided'}
                     </dd>
                   </div>
