@@ -11,11 +11,13 @@ import { CandidateProfile } from '@/models/CandidateProfile';
 import { FeedbackNote } from '@/models/FeedbackNote';
 import { InterviewInvite } from '@/models/InterviewInvite';
 import { RecruiterProfile } from '@/models/RecruiterProfile';
+import { formatLatestEducation } from '@/lib/profileSummary';
 import type {
   CandidateProfileData,
   CommunicationReply,
   CommunicationSenderRole,
   RecruiterCommunications,
+  ShortlistedCandidateItem,
   RecruiterProfileData,
 } from '@/types';
 
@@ -59,16 +61,20 @@ export interface UpdateRecruiterProfileInput {
 }
 
 interface RawEducation {
+  entryType?: 'degree' | 'course';
   degree?: string;
   fieldOfStudy?: string;
   institution?: string;
   graduationYear?: number;
+  isCurrent?: boolean;
+  certificateUrl?: string;
 }
 
 interface RawWorkHistory {
   jobTitle?: string;
   company?: string;
   companyName?: string;
+  companyWebsite?: string;
   employmentType?: string;
   location?: string;
   startDate?: string;
@@ -79,6 +85,7 @@ interface RawWorkHistory {
 
 interface RawCandidateDoc {
   _id: { toString(): string };
+  userId?: string;
   fullName?: string;
   avatarUrl?: string;
   headline?: string;
@@ -88,12 +95,22 @@ interface RawCandidateDoc {
   location?: string;
   availability?: CandidateProfileData['availability'];
   education?: RawEducation[];
+  educationType?: 'formal' | 'self_taught';
+  practicalLearningSummary?: string;
   workHistory?: RawWorkHistory[];
   isFreshGraduate?: boolean;
   profileViewsCount?: number;
   feedbackCount?: number;
   invitationsCount?: number;
   isVerifiedByAdmin?: boolean;
+  portfolioUrl?: string;
+  resumeUrl?: string;
+  featuredProject?: {
+    title?: string;
+    description?: string;
+    imageUrl?: string;
+    githubUrl?: string;
+  };
 }
 
 interface CandidateUserDocument extends MongoDocument {
@@ -165,6 +182,14 @@ interface RawRecruiterProfile {
   bio?: string;
   hiringFocus?: string[];
   isVerifiedByAdmin?: boolean;
+  shortlistedCandidates?: RawShortlistedCandidate[];
+  savedCandidateIds?: string[];
+}
+
+interface RawShortlistedCandidate {
+  candidateUserId?: string;
+  note?: string;
+  savedAt?: Date | string;
 }
 
 interface RawRecruiterVerification {
@@ -178,6 +203,8 @@ interface RawCandidateSummary {
   avatarUrl?: string;
   headline?: string;
   isVerifiedByAdmin?: boolean;
+  education?: RawEducation[];
+  workHistory?: RawWorkHistory[];
 }
 
 function serializeReplies(
@@ -217,6 +244,7 @@ function serializeRecruiterProfile(
 function mapCandidateDoc(doc: RawCandidateDoc): CandidateProfileData {
   return {
     id: doc._id.toString(),
+    userId: doc.userId,
     fullName: doc.fullName || 'Unnamed Candidate',
     isVerifiedByAdmin: doc.isVerifiedByAdmin === true,
     avatarUrl: doc.avatarUrl || '',
@@ -228,15 +256,24 @@ function mapCandidateDoc(doc: RawCandidateDoc): CandidateProfileData {
     availability: doc.availability || 'actively_looking',
     education: (doc.education || []).map((edu, idx) => ({
       id: `edu-${idx}`,
+      entryType: edu.entryType || 'degree',
       degree: edu.degree || '',
-      fieldOfStudy: edu.fieldOfStudy || '',
+      ...(edu.fieldOfStudy ? { fieldOfStudy: edu.fieldOfStudy } : {}),
       institution: edu.institution || '',
-      graduationYear: edu.graduationYear || new Date().getFullYear(),
+      ...(typeof edu.graduationYear === 'number'
+        ? { graduationYear: edu.graduationYear }
+        : {}),
+      ...(typeof edu.isCurrent === 'boolean' ? { isCurrent: edu.isCurrent } : {}),
+      certificateUrl: edu.certificateUrl || '',
     })),
+    educationType: doc.educationType || 'formal',
+    practicalLearningSummary: doc.practicalLearningSummary || '',
+    latestEducation: formatLatestEducation(doc.education),
     workHistory: (doc.workHistory || []).map((work, idx) => ({
       id: `work-${idx}`,
       jobTitle: work.jobTitle || '',
       company: work.company || work.companyName || '',
+      companyWebsite: work.companyWebsite || '',
       employmentType: work.employmentType || 'Full-time',
       location: work.location || '',
       startDate: work.startDate || '',
@@ -244,6 +281,14 @@ function mapCandidateDoc(doc: RawCandidateDoc): CandidateProfileData {
       isCurrent: Boolean(work.isCurrent),
       description: work.description || '',
     })),
+    portfolioUrl: doc.portfolioUrl || '',
+    resumeUrl: doc.resumeUrl || '',
+    featuredProject: {
+      title: doc.featuredProject?.title || '',
+      description: doc.featuredProject?.description || '',
+      imageUrl: doc.featuredProject?.imageUrl || '',
+      githubUrl: doc.featuredProject?.githubUrl || '',
+    },
     isFreshGraduate: Boolean(doc.isFreshGraduate),
     profileViewsCount: doc.profileViewsCount || 0,
     feedbackCount: doc.feedbackCount || 0,
@@ -274,6 +319,46 @@ async function getActiveCandidateUserIds(): Promise<Set<string>> {
     }
   }
   return candidateUserIds;
+}
+
+function getStoredShortlistIds(profile: RawRecruiterProfile): string[] {
+  return [
+    ...new Set([
+      ...(profile.shortlistedCandidates || [])
+        .map((item) => item.candidateUserId)
+        .filter((id): id is string => Boolean(id)),
+      ...(profile.savedCandidateIds || []).filter(Boolean),
+    ]),
+  ];
+}
+
+async function findShortlistedCandidateDocs(
+  profile: RawRecruiterProfile
+): Promise<RawCandidateDoc[]> {
+  const shortlistIds = getStoredShortlistIds(profile);
+  if (shortlistIds.length === 0) return [];
+
+  const activeCandidateUserIds = await getActiveCandidateUserIds();
+  const objectIds = shortlistIds
+    .filter((id) => mongoose.isValidObjectId(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+  const clauses: Record<string, unknown>[] = [
+    { userId: { $in: shortlistIds } },
+  ];
+  if (objectIds.length > 0) {
+    clauses.push({ _id: { $in: objectIds } });
+  }
+
+  const docs = await CandidateProfile.find({
+    isPublished: { $ne: false },
+    $or: clauses,
+  })
+    .select('_id userId fullName headline skills isVerifiedByAdmin')
+    .lean<RawCandidateDoc[]>();
+
+  return docs.filter(
+    (doc) => Boolean(doc.userId) && activeCandidateUserIds.has(doc.userId || '')
+  );
 }
 
 export async function getFilteredCandidates(
@@ -560,6 +645,259 @@ export async function getActiveRecruiterProfile(): Promise<RecruiterProfileData 
   return profile ? serializeRecruiterProfile(profile) : null;
 }
 
+export async function getRecruiterShortlistedCandidateUserIds(): Promise<string[]> {
+  const { session } = await requireRoleSession(
+    ['recruiter'],
+    { allowPendingRecruiter: true }
+  );
+  await connectDB();
+
+  const profile = await RecruiterProfile.findOne({ userId: session.user.id })
+    .select('userId shortlistedCandidates savedCandidateIds')
+    .lean<RawRecruiterProfile>();
+  if (!profile) return [];
+
+  const docs = await findShortlistedCandidateDocs(profile);
+  return [...new Set(docs.map((doc) => doc.userId).filter((id): id is string => Boolean(id)))];
+}
+
+export async function getRecruiterShortlistedCandidates(): Promise<ShortlistedCandidateItem[]> {
+  const { session } = await requireRoleSession(
+    ['recruiter'],
+    { allowPendingRecruiter: true }
+  );
+  await connectDB();
+
+  const profile = await RecruiterProfile.findOne({ userId: session.user.id })
+    .select('userId shortlistedCandidates savedCandidateIds')
+    .lean<RawRecruiterProfile>();
+  if (!profile) return [];
+
+  const candidates = await findShortlistedCandidateDocs(profile);
+  if (candidates.length === 0) return [];
+
+  const candidateIds = candidates.map((candidate) => candidate._id.toString());
+  const activeInvites = await InterviewInvite.find({
+    recruiterId: session.user.id,
+    candidateId: { $in: candidateIds },
+    status: { $in: ['pending', 'accepted'] },
+  })
+    .select('candidateId')
+    .lean<Array<{ candidateId: { toString(): string } }>>();
+  const invitedCandidateIds = new Set(
+    activeInvites.map((invite) => invite.candidateId.toString())
+  );
+
+  const shortlistEntries = profile.shortlistedCandidates || [];
+  const items = candidates.map((candidate) => {
+    const candidateId = candidate._id.toString();
+    const candidateUserId = candidate.userId || '';
+    const entry = shortlistEntries.find(
+      (item) =>
+        item.candidateUserId === candidateUserId ||
+        item.candidateUserId === candidateId
+    );
+    const savedAt = entry?.savedAt ? new Date(entry.savedAt) : null;
+    return {
+      candidateUserId,
+      candidateId,
+      fullName: candidate.fullName || 'Candidate',
+      headline: candidate.headline || 'Candidate profile',
+      skills: Array.isArray(candidate.skills) ? candidate.skills : [],
+      isVerifiedByAdmin: candidate.isVerifiedByAdmin === true,
+      note: entry?.note || '',
+      savedAt: savedAt && Number.isFinite(savedAt.getTime()) ? savedAt.toISOString() : '',
+      hasInvited: invitedCandidateIds.has(candidateId),
+    };
+  });
+
+  return items.sort(
+    (left, right) => Date.parse(right.savedAt || '1970-01-01') - Date.parse(left.savedAt || '1970-01-01')
+  );
+}
+
+async function ensureRecruiterShortlistProfile(
+  userId: string,
+  fullName: string,
+  image: string | null | undefined
+): Promise<RawRecruiterProfile> {
+  const profile = await RecruiterProfile.findOneAndUpdate(
+    { userId },
+    {
+      $setOnInsert: {
+        userId,
+        fullName: fullName.trim() || 'Recruiter',
+        avatarUrl: image || '',
+        companyName: 'Hiring Partner',
+      },
+    },
+    { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
+  ).lean<RawRecruiterProfile>();
+  if (!profile) throw new Error('Could not load recruiter profile.');
+  return profile;
+}
+
+export async function toggleSavedCandidate(
+  candidateUserId: string
+): Promise<{ saved: boolean; savedIds: string[]; error?: string }> {
+  const { session } = await requireRoleSession(['recruiter']);
+  try {
+    if (!candidateUserId.trim()) {
+      return { saved: false, savedIds: [], error: 'Candidate ID is required.' };
+    }
+
+    await connectDB();
+    const activeCandidateUserIds = await getActiveCandidateUserIds();
+    if (!activeCandidateUserIds.has(candidateUserId)) {
+      return { saved: false, savedIds: [], error: 'Candidate is unavailable.' };
+    }
+
+    const candidate = await CandidateProfile.findOne({
+      userId: candidateUserId,
+      isPublished: { $ne: false },
+    })
+      .select('_id userId')
+      .lean<RawCandidateDoc>();
+    if (!candidate) {
+      return { saved: false, savedIds: [], error: 'Candidate is unavailable.' };
+    }
+
+    const profile = await ensureRecruiterShortlistProfile(
+      session.user.id,
+      session.user.name || '',
+      session.user.image
+    );
+    const profileCandidateId = candidate._id.toString();
+    const stored = Boolean(
+      (profile.shortlistedCandidates || []).some(
+        (item) => item.candidateUserId === candidateUserId
+      ) ||
+        (profile.savedCandidateIds || []).some(
+          (id) => id === candidateUserId || id === profileCandidateId
+        )
+    );
+
+    if (stored) {
+      await RecruiterProfile.updateOne(
+        { userId: session.user.id },
+        {
+          $pull: {
+            shortlistedCandidates: { candidateUserId },
+            savedCandidateIds: { $in: [candidateUserId, profileCandidateId] },
+          },
+        }
+      );
+    } else {
+      await RecruiterProfile.updateOne(
+        { userId: session.user.id },
+        {
+          $push: {
+            shortlistedCandidates: {
+              candidateUserId,
+              note: '',
+              savedAt: new Date(),
+            },
+          },
+        }
+      );
+    }
+
+    const updatedProfile = await RecruiterProfile.findOne({ userId: session.user.id })
+      .select('userId shortlistedCandidates savedCandidateIds')
+      .lean<RawRecruiterProfile>();
+    const docs = updatedProfile
+      ? await findShortlistedCandidateDocs(updatedProfile)
+      : [];
+    const savedIds = [
+      ...new Set(
+        docs.map((doc) => doc.userId).filter((id): id is string => Boolean(id))
+      ),
+    ];
+
+    revalidatePath('/');
+    revalidatePath('/recruiter');
+    return { saved: !stored, savedIds };
+  } catch (error) {
+    return {
+      saved: false,
+      savedIds: [],
+      error: error instanceof Error ? error.message : 'Could not update shortlist.',
+    };
+  }
+}
+
+export async function updateShortlistNote(
+  candidateUserId: string,
+  note: string
+): Promise<{ ok: boolean; note?: string; error?: string }> {
+  const { session } = await requireRoleSession(['recruiter']);
+  try {
+    const trimmedNote = note.trim();
+    if (trimmedNote.length > 200) {
+      return { ok: false, error: 'Private notes must be 200 characters or fewer.' };
+    }
+
+    await connectDB();
+    const candidate = await CandidateProfile.findOne({ userId: candidateUserId })
+      .select('_id userId')
+      .lean<RawCandidateDoc>();
+    if (!candidate) {
+      return { ok: false, error: 'Candidate is unavailable.' };
+    }
+
+    const profile = await RecruiterProfile.findOne({ userId: session.user.id })
+      .select('userId shortlistedCandidates savedCandidateIds')
+      .lean<RawRecruiterProfile>();
+    if (!profile) {
+      return { ok: false, error: 'Candidate is not on your shortlist.' };
+    }
+
+    const candidateId = candidate._id.toString();
+    const hasShortlistEntry = (profile.shortlistedCandidates || []).some(
+      (item) => item.candidateUserId === candidateUserId
+    );
+    if (hasShortlistEntry) {
+      await RecruiterProfile.updateOne(
+        {
+          userId: session.user.id,
+          'shortlistedCandidates.candidateUserId': candidateUserId,
+        },
+        { $set: { 'shortlistedCandidates.$.note': trimmedNote } }
+      );
+    } else if (
+      (profile.savedCandidateIds || []).some(
+        (id) => id === candidateUserId || id === candidateId
+      )
+    ) {
+      await RecruiterProfile.updateOne(
+        { userId: session.user.id },
+        {
+          $push: {
+            shortlistedCandidates: {
+              candidateUserId,
+              note: trimmedNote,
+              savedAt: new Date(),
+            },
+          },
+          $pull: {
+            savedCandidateIds: { $in: [candidateUserId, candidateId] },
+          },
+        }
+      );
+    } else {
+      return { ok: false, error: 'Candidate is not on your shortlist.' };
+    }
+
+    revalidatePath('/recruiter');
+    return { ok: true, note: trimmedNote };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : 'Could not save private note.',
+    };
+  }
+}
+
 export async function updateRecruiterProfile(
   payload: UpdateRecruiterProfileInput
 ): Promise<{ success: boolean; error?: string; profile?: RecruiterProfileData }> {
@@ -679,7 +1017,7 @@ export async function getRecruiterCommunications(): Promise<RecruiterCommunicati
     ]),
   ];
   const candidates = await CandidateProfile.find({ _id: { $in: candidateIds } })
-    .select('_id fullName avatarUrl headline isVerifiedByAdmin')
+    .select('_id fullName avatarUrl headline isVerifiedByAdmin education workHistory')
     .lean<RawCandidateSummary[]>();
   const candidateVerificationById = new Map(
     candidates.map((candidate) => [
@@ -695,6 +1033,19 @@ export async function getRecruiterCommunications(): Promise<RecruiterCommunicati
         fullName: candidate.fullName || 'Candidate',
         avatarUrl: candidate.avatarUrl || '',
         headline: candidate.headline || 'Candidate profile',
+        isVerifiedByAdmin: candidate.isVerifiedByAdmin === true,
+        latestEducation: formatLatestEducation(candidate.education),
+        workHistory: (candidate.workHistory || []).map((work, index) => ({
+          id: `work-${index}`,
+          jobTitle: work.jobTitle || '',
+          company: work.company || work.companyName || '',
+          companyWebsite: work.companyWebsite || '',
+          location: work.location || '',
+          startDate: work.startDate || '',
+          endDate: work.endDate || '',
+          isCurrent: Boolean(work.isCurrent),
+          description: work.description || '',
+        })),
       },
     ])
   );
@@ -704,6 +1055,9 @@ export async function getRecruiterCommunications(): Promise<RecruiterCommunicati
       fullName: 'Candidate profile unavailable',
       avatarUrl: '',
       headline: '',
+      isVerifiedByAdmin: false,
+      latestEducation: null,
+      workHistory: [],
     };
 
   return {

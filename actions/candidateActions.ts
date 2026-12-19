@@ -11,15 +11,18 @@ import { FeedbackNote } from '@/models/FeedbackNote';
 import { InterviewInvite } from '@/models/InterviewInvite';
 import { RecruiterProfile } from '@/models/RecruiterProfile';
 import { requireRoleSession } from '@/lib/authGuard';
+import { formatLatestEducation } from '@/lib/profileSummary';
 import {
   CandidateProfileData,
   EducationItem,
+  FeaturedProjectData,
   WorkHistoryItem,
   FeedbackNoteItem,
   InterviewInviteItem,
   CommunicationReply,
   CommunicationSenderRole,
   RecruiterPublicProfile,
+  EducationType,
 } from '@/types';
 
 interface RawCandidateDoc {
@@ -34,15 +37,21 @@ interface RawCandidateDoc {
   location?: string;
   availability?: CandidateProfileData['availability'];
   education?: Array<{
+    entryType?: 'degree' | 'course';
     degree?: string;
     fieldOfStudy?: string;
     institution?: string;
     graduationYear?: number;
+    isCurrent?: boolean;
+    certificateUrl?: string;
   }>;
+  educationType?: EducationType;
+  practicalLearningSummary?: string;
   workHistory?: Array<{
     jobTitle?: string;
     company?: string;
     companyName?: string;
+    companyWebsite?: string;
     employmentType?: string;
     location?: string;
     startDate?: string;
@@ -55,6 +64,9 @@ interface RawCandidateDoc {
   feedbackCount?: number;
   invitationsCount?: number;
   isVerifiedByAdmin?: boolean;
+  portfolioUrl?: string;
+  resumeUrl?: string;
+  featuredProject?: Partial<FeaturedProjectData>;
 }
 
 interface RawFeedbackDoc {
@@ -157,8 +169,10 @@ export interface CandidateLeftSidebarCounts {
 }
 
 function serializeCandidate(doc: RawCandidateDoc): CandidateProfileData {
+  const featuredProject = doc.featuredProject || {};
   return {
     id: doc._id.toString(),
+    userId: doc.userId,
     fullName: doc.fullName || 'Unnamed Candidate',
     isVerifiedByAdmin: doc.isVerifiedByAdmin === true,
     avatarUrl: doc.avatarUrl || '',
@@ -170,15 +184,24 @@ function serializeCandidate(doc: RawCandidateDoc): CandidateProfileData {
     availability: doc.availability || 'actively_looking',
     education: (doc.education || []).map((edu, idx) => ({
       id: `edu-${idx}`,
+      entryType: edu.entryType || 'degree',
       degree: edu.degree || '',
-      fieldOfStudy: edu.fieldOfStudy || '',
+      ...(edu.fieldOfStudy ? { fieldOfStudy: edu.fieldOfStudy } : {}),
       institution: edu.institution || '',
-      graduationYear: edu.graduationYear || new Date().getFullYear(),
+      ...(typeof edu.graduationYear === 'number'
+        ? { graduationYear: edu.graduationYear }
+        : {}),
+      ...(typeof edu.isCurrent === 'boolean' ? { isCurrent: edu.isCurrent } : {}),
+      certificateUrl: edu.certificateUrl || '',
     })),
+    educationType: doc.educationType || 'formal',
+    practicalLearningSummary: doc.practicalLearningSummary || '',
+    latestEducation: formatLatestEducation(doc.education),
     workHistory: (doc.workHistory || []).map((work, idx) => ({
       id: `work-${idx}`,
       jobTitle: work.jobTitle || '',
       company: work.company || work.companyName || '',
+      companyWebsite: work.companyWebsite || '',
       employmentType: work.employmentType || 'Full-time',
       location: work.location || '',
       startDate: work.startDate || '',
@@ -186,6 +209,14 @@ function serializeCandidate(doc: RawCandidateDoc): CandidateProfileData {
       isCurrent: Boolean(work.isCurrent),
       description: work.description || '',
     })),
+    portfolioUrl: doc.portfolioUrl || '',
+    resumeUrl: doc.resumeUrl || '',
+    featuredProject: {
+      title: featuredProject.title || '',
+      description: featuredProject.description || '',
+      imageUrl: featuredProject.imageUrl || '',
+      githubUrl: featuredProject.githubUrl || '',
+    },
     isFreshGraduate: Boolean(doc.isFreshGraduate),
     profileViewsCount: doc.profileViewsCount || 0,
     feedbackCount: doc.feedbackCount || 0,
@@ -242,8 +273,42 @@ export interface UpdateCandidateProfileInput {
   location: string;
   availability: CandidateProfileData['availability'];
   education: Omit<EducationItem, 'id'>[];
+  educationType: EducationType;
+  practicalLearningSummary: string;
   workHistory: Omit<WorkHistoryItem, 'id'>[];
   isFreshGraduate: boolean;
+  portfolioUrl: string;
+  resumeUrl: string;
+  featuredProject: FeaturedProjectData;
+}
+
+function isHttpUrlOrEmpty(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  try {
+    const url = new URL(trimmed);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isValidProjectImage(value: string): { valid: boolean; tooLarge?: boolean } {
+  const trimmed = value.trim();
+  if (!trimmed) return { valid: true };
+  if (!trimmed.startsWith('data:')) {
+    return { valid: isHttpUrlOrEmpty(trimmed) };
+  }
+
+  const match = /^data:image\/[a-zA-Z0-9.+-]+;base64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/.exec(trimmed);
+  if (!match || !match[1]) return { valid: false };
+
+  const decoded = Buffer.from(match[1], 'base64');
+  if (decoded.toString('base64') !== match[1]) return { valid: false };
+  return {
+    valid: decoded.byteLength <= 100 * 1024,
+    tooLarge: decoded.byteLength > 100 * 1024,
+  };
 }
 
 export async function updateCandidateProfile(
@@ -270,11 +335,103 @@ export async function updateCandidateProfile(
       };
     }
 
+    if (
+      typeof payload.portfolioUrl !== 'string' ||
+      typeof payload.resumeUrl !== 'string' ||
+      !payload.featuredProject ||
+      typeof payload.featuredProject.title !== 'string' ||
+      typeof payload.featuredProject.description !== 'string' ||
+      typeof payload.featuredProject.imageUrl !== 'string' ||
+      typeof payload.featuredProject.githubUrl !== 'string'
+    ) {
+      return { success: false, error: 'Portfolio and project details are invalid.' };
+    }
+    if (payload.educationType !== 'formal' && payload.educationType !== 'self_taught') {
+      return { success: false, error: 'Choose a valid education background type.' };
+    }
+
+    const practicalLearningSummary = (payload.practicalLearningSummary || '').trim();
+    if (practicalLearningSummary.length > 240) {
+      return {
+        success: false,
+        error: 'Practical learning summary must be 240 characters or fewer.',
+      };
+    }
+
+    const portfolioUrl = payload.portfolioUrl.trim();
+    const resumeUrl = payload.resumeUrl.trim();
+    const githubUrl = payload.featuredProject.githubUrl.trim();
+    if (
+      !isHttpUrlOrEmpty(portfolioUrl) ||
+      !isHttpUrlOrEmpty(resumeUrl) ||
+      !isHttpUrlOrEmpty(githubUrl)
+    ) {
+      return {
+        success: false,
+        error: 'Portfolio, resume, and GitHub links must be valid HTTP or HTTPS URLs.',
+      };
+    }
+
+    const projectImage = isValidProjectImage(payload.featuredProject.imageUrl);
+    if (projectImage.tooLarge) {
+      return {
+        success: false,
+        error: 'Project preview image must be no larger than 100 KB.',
+      };
+    }
+    if (!projectImage.valid) {
+      return {
+        success: false,
+        error: 'Project preview image must be a valid image URL or Base64 image.',
+      };
+    }
+    if (
+      payload.featuredProject.title.length > 80 ||
+      payload.featuredProject.description.length > 240
+    ) {
+      return {
+        success: false,
+        error: 'Project title must be 80 characters or fewer and description 240 or fewer.',
+      };
+    }
+
+    const invalidCompanyWebsite = (payload.workHistory || []).some((work) => {
+      if (work.companyWebsite === undefined) return false;
+      return (
+        typeof work.companyWebsite !== 'string' ||
+        !isHttpUrlOrEmpty(work.companyWebsite)
+      );
+    });
+    if (invalidCompanyWebsite) {
+      return {
+        success: false,
+        error: 'Company websites must be valid HTTP or HTTPS URLs.',
+      };
+    }
+
+    const invalidEducation = (payload.education || []).some((education) => {
+      if (education.entryType !== 'degree' && education.entryType !== 'course') return true;
+      if (education.isCurrent !== undefined && typeof education.isCurrent !== 'boolean') return true;
+      const certificateUrl = education.certificateUrl || '';
+      return (
+        typeof certificateUrl !== 'string' ||
+        !isHttpUrlOrEmpty(certificateUrl)
+      );
+    });
+    if (invalidEducation) {
+      return {
+        success: false,
+        error: 'Education entries must have a valid type and certificate links must use HTTP or HTTPS.',
+      };
+    }
+
     const normalizedWorkHistory = payload.isFreshGraduate
       ? []
       : (payload.workHistory || []).map((work) => ({
           jobTitle: work.jobTitle.trim(),
           company: work.company.trim(),
+          companyWebsite:
+            typeof work.companyWebsite === 'string' ? work.companyWebsite.trim() : '',
           location: (work.location || '').trim(),
           startDate: (work.startDate || '').trim(),
           endDate: work.isCurrent ? 'Present' : (work.endDate || '').trim(),
@@ -296,12 +453,27 @@ export async function updateCandidateProfile(
           location: payload.location.trim(),
           availability: payload.availability,
           education: (payload.education || []).map((edu) => ({
+            entryType: edu.entryType,
             degree: edu.degree.trim(),
-            fieldOfStudy: edu.fieldOfStudy.trim(),
+            fieldOfStudy: (edu.fieldOfStudy || '').trim(),
             institution: edu.institution.trim(),
-            graduationYear: Number(edu.graduationYear) || new Date().getFullYear(),
+            ...(typeof edu.graduationYear === 'number'
+              ? { graduationYear: Number(edu.graduationYear) }
+              : {}),
+            isCurrent: Boolean(edu.isCurrent),
+            certificateUrl: (edu.certificateUrl || '').trim(),
           })),
+          educationType: payload.educationType,
+          practicalLearningSummary,
           workHistory: normalizedWorkHistory,
+          portfolioUrl,
+          resumeUrl,
+          featuredProject: {
+            title: payload.featuredProject.title.trim(),
+            description: payload.featuredProject.description.trim(),
+            imageUrl: payload.featuredProject.imageUrl.trim(),
+            githubUrl,
+          },
           isFreshGraduate: Boolean(payload.isFreshGraduate),
           updatedAt: new Date(),
         },

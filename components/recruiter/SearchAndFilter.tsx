@@ -11,6 +11,14 @@ interface SearchAndFilterProps {
   setMinExperience: (val: number) => void;
   availabilityFilter: string;
   setAvailabilityFilter: (val: string) => void;
+  hasPortfolioOrProject: boolean;
+  setHasPortfolioOrProject: (val: boolean) => void;
+  verifiedOnly: boolean;
+  setVerifiedOnly: (val: boolean) => void;
+  viewerRole: 'recruiter' | null;
+  shortlistedOnly: boolean;
+  setShortlistedOnly: (val: boolean) => void;
+  savedCount: number;
   onReset: () => void;
 }
 
@@ -25,6 +33,14 @@ export default function SearchAndFilter({
   setMinExperience,
   availabilityFilter,
   setAvailabilityFilter,
+  hasPortfolioOrProject,
+  setHasPortfolioOrProject,
+  verifiedOnly,
+  setVerifiedOnly,
+  viewerRole,
+  shortlistedOnly,
+  setShortlistedOnly,
+  savedCount,
   onReset,
 }: SearchAndFilterProps) {
   return (
@@ -102,6 +118,47 @@ export default function SearchAndFilter({
             </button>
           );
         })}
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          aria-pressed={hasPortfolioOrProject}
+          onClick={() => setHasPortfolioOrProject(!hasPortfolioOrProject)}
+          className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+            hasPortfolioOrProject
+              ? 'bg-indigo-600 text-white'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          Has Portfolio / Project
+        </button>
+        <button
+          type="button"
+          aria-pressed={verifiedOnly}
+          onClick={() => setVerifiedOnly(!verifiedOnly)}
+          className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+            verifiedOnly
+              ? 'bg-indigo-600 text-white'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          Verified Only
+        </button>
+        {viewerRole === 'recruiter' && (
+          <button
+            type="button"
+            aria-pressed={shortlistedOnly}
+            onClick={() => setShortlistedOnly(!shortlistedOnly)}
+            className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              shortlistedOnly
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            Shortlisted Only ({savedCount})
+          </button>
+        )}
       </div>
     </div>
   );

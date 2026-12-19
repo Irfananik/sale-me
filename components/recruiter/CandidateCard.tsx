@@ -1,16 +1,37 @@
 'use client';
 
 import Link from 'next/link';
-import { MapPin, Briefcase, MessageSquarePlus, Send } from 'lucide-react';
+import Image from 'next/image';
+import {
+  Bookmark,
+  BookmarkCheck,
+  MapPin,
+  Briefcase,
+  MessageSquarePlus,
+  Send,
+} from 'lucide-react';
 import { CandidateProfileData } from '@/types';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
+import ExternalLinkBadge from '@/components/shared/ExternalLinkBadge';
+import EducationHistoryCard from '@/components/candidate/EducationHistoryCard';
 
 interface CandidateCardProps {
   candidate: CandidateProfileData;
   onInviteClick: (candidate: CandidateProfileData) => void;
+  viewerRole: 'recruiter' | null;
+  isSaved: boolean;
+  isSavePending: boolean;
+  onToggleSave: (candidateUserId: string) => void;
 }
 
-export default function CandidateCard({ candidate, onInviteClick }: CandidateCardProps) {
+export default function CandidateCard({
+  candidate,
+  onInviteClick,
+  viewerRole,
+  isSaved,
+  isSavePending,
+  onToggleSave,
+}: CandidateCardProps) {
   const availabilityBadge = {
     actively_looking: {
       label: 'Actively Looking',
@@ -68,11 +89,34 @@ export default function CandidateCard({ candidate, onInviteClick }: CandidateCar
               <p className="text-sm font-medium text-slate-600">{candidate.headline}</p>
             </div>
 
-            <span
-              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${availabilityBadge.style}`}
-            >
-              {availabilityBadge.label}
-            </span>
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${availabilityBadge.style}`}
+              >
+                {availabilityBadge.label}
+              </span>
+              {viewerRole === 'recruiter' && candidate.userId && (
+                <button
+                  type="button"
+                  aria-label={isSaved ? 'Remove from shortlist' : 'Save candidate'}
+                  aria-pressed={isSaved}
+                  title={isSaved ? 'Remove from shortlist' : 'Save candidate'}
+                  disabled={isSavePending}
+                  onClick={() => onToggleSave(candidate.userId || '')}
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    isSaved
+                      ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                      : 'border-slate-200 bg-white text-slate-500 hover:border-indigo-200 hover:text-indigo-600'
+                  }`}
+                >
+                  {isSaved ? (
+                    <BookmarkCheck className="h-4 w-4" />
+                  ) : (
+                    <Bookmark className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Meta Row */}
@@ -101,6 +145,74 @@ export default function CandidateCard({ candidate, onInviteClick }: CandidateCar
               </span>
             ))}
           </div>
+
+          {(candidate.education.length > 0 || candidate.practicalLearningSummary) && (
+            <div className="mt-3">
+              <EducationHistoryCard
+                education={candidate.education}
+                educationType={candidate.educationType}
+                practicalLearningSummary={candidate.practicalLearningSummary}
+                compact
+              />
+            </div>
+          )}
+
+          {(candidate.portfolioUrl || candidate.resumeUrl) && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {candidate.portfolioUrl && (
+                <ExternalLinkBadge url={candidate.portfolioUrl} fallbackKind="portfolio" />
+              )}
+              {candidate.resumeUrl && (
+                <ExternalLinkBadge url={candidate.resumeUrl} fallbackKind="resume" />
+              )}
+            </div>
+          )}
+
+          {(candidate.featuredProject?.title ||
+            candidate.featuredProject?.description ||
+            candidate.featuredProject?.imageUrl ||
+            candidate.featuredProject?.githubUrl) && (
+            <div className="mt-3 flex gap-3 rounded-lg border border-indigo-100 bg-indigo-50/50 p-2.5">
+              {candidate.featuredProject.imageUrl && (
+                <Image
+                  src={candidate.featuredProject.imageUrl}
+                  alt={
+                    candidate.featuredProject.title
+                      ? `${candidate.featuredProject.title} preview`
+                      : 'Featured project preview'
+                  }
+                  width={320}
+                  height={256}
+                  unoptimized
+                  className="h-16 w-20 shrink-0 rounded-md border border-slate-200 object-cover"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-slate-900">
+                  {candidate.featuredProject.title || 'Featured project'}
+                </p>
+                {candidate.featuredProject.description && (
+                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-slate-600">
+                    {candidate.featuredProject.description}
+                  </p>
+                )}
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  {candidate.featuredProject.githubUrl && (
+                    <ExternalLinkBadge
+                      url={candidate.featuredProject.githubUrl}
+                      fallbackKind="github"
+                    />
+                  )}
+                  <Link
+                    href={`/recruiter/candidates/${candidate.id}`}
+                    className="text-[11px] font-semibold text-indigo-700 hover:underline"
+                  >
+                    View full showcase
+                  </Link>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Action Footer */}
           <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">

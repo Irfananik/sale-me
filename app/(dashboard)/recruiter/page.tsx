@@ -6,9 +6,11 @@ import { redirect } from 'next/navigation';
 import { Building2, BriefcaseBusiness, CheckCircle2, Clock3, MessageSquareText } from 'lucide-react';
 import {
   getActiveRecruiterProfile,
+  getRecruiterShortlistedCandidates,
   getRecruiterOverviewStats,
 } from '@/actions/recruiterActions';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
+import ShortlistedCandidatesCard from '@/components/recruiter/ShortlistedCandidatesCard';
 
 function getInitials(name: string): string {
   return name
@@ -32,6 +34,7 @@ async function RecruiterOverviewContent({
     getActiveRecruiterProfile(),
     getRecruiterOverviewStats(),
   ]);
+  const shortlistedCandidates = await getRecruiterShortlistedCandidates();
   if (!profile || !stats) {
     redirect('/login');
   }
@@ -169,6 +172,8 @@ async function RecruiterOverviewContent({
           </article>
         ))}
       </div>
+
+      <ShortlistedCandidatesCard candidates={shortlistedCandidates} />
     </section>
   );
 }

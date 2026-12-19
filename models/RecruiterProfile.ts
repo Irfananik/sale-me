@@ -10,10 +10,27 @@ export interface IRecruiterProfile extends Document {
   location: string;
   bio: string;
   hiringFocus: string[];
+  shortlistedCandidates: IShortlistedCandidate[];
+  savedCandidateIds?: string[];
   isVerifiedByAdmin: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
+
+export interface IShortlistedCandidate {
+  candidateUserId: string;
+  note: string;
+  savedAt: Date;
+}
+
+const ShortlistedCandidateSchema = new Schema<IShortlistedCandidate>(
+  {
+    candidateUserId: { type: String, required: true },
+    note: { type: String, trim: true, maxlength: 200, default: '' },
+    savedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
 
 const RecruiterProfileSchema = new Schema<IRecruiterProfile>(
   {
@@ -26,6 +43,8 @@ const RecruiterProfileSchema = new Schema<IRecruiterProfile>(
     location: { type: String, default: 'Kyoto, Japan' },
     bio: { type: String, default: '' },
     hiringFocus: { type: [String], default: [] },
+    shortlistedCandidates: { type: [ShortlistedCandidateSchema], default: [] },
+    savedCandidateIds: { type: [String], default: undefined },
     isVerifiedByAdmin: { type: Boolean, default: false },
   },
   { timestamps: true }

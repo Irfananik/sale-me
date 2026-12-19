@@ -3,10 +3,13 @@ import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowLeft, Briefcase, GraduationCap, MapPin } from 'lucide-react';
+import { ArrowLeft, Briefcase, Clock3, MapPin } from 'lucide-react';
 import { getActiveRecruiterProfile, getCandidateById } from '@/actions/recruiterActions';
 import CandidateActionPanels from '@/components/recruiter/CandidateActionPanels';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
+import PortfolioShowcase from '@/components/candidate/PortfolioShowcase';
+import CompanyWebsiteLink from '@/components/candidate/CompanyWebsiteLink';
+import EducationHistoryCard from '@/components/candidate/EducationHistoryCard';
 
 async function CandidateDetails({
   params,
@@ -81,7 +84,7 @@ async function CandidateDetails({
                   : `${candidate.experienceYears} years experience`}
               </span>
               <span className="inline-flex items-center gap-1">
-                <GraduationCap className="h-3.5 w-3.5" />
+                <Clock3 className="h-3.5 w-3.5" />
                 {candidate.availability.replaceAll('_', ' ')}
               </span>
             </div>
@@ -107,29 +110,57 @@ async function CandidateDetails({
           </div>
         )}
 
-        {candidate.workHistory && candidate.workHistory.length > 0 && (
-          <div className="mt-5 border-t border-slate-100 pt-4">
-            <h3 className="text-sm font-bold text-slate-900">Work Experience</h3>
+      </article>
+
+      <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Briefcase className="h-4 w-4 text-indigo-600" />
+            <h2>Work History</h2>
+          </div>
+          {candidate.workHistory && candidate.workHistory.length > 0 ? (
             <div className="mt-3 space-y-3">
               {candidate.workHistory.map((work) => (
-                <div key={work.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                  <p className="text-xs font-semibold text-slate-900">{work.jobTitle}</p>
+                <article
+                  key={work.id}
+                  className="rounded-xl border border-slate-100 bg-slate-50/70 p-3"
+                >
+                  <p className="text-xs font-bold text-slate-900">{work.jobTitle}</p>
                   <p className="text-xs text-slate-600">
-                    {work.company}{work.location ? ` · ${work.location}` : ''}
+                    {work.company}
+                    {work.companyWebsite && (
+                      <CompanyWebsiteLink url={work.companyWebsite} />
+                    )}
+                    {work.location ? ` · ${work.location}` : ''}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {work.startDate} – {work.isCurrent ? 'Present' : work.endDate}
                   </p>
                   {work.description && (
-                    <p className="mt-1 text-xs leading-relaxed text-slate-600">{work.description}</p>
+                    <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                      {work.description}
+                    </p>
                   )}
-                </div>
+                </article>
               ))}
             </div>
-          </div>
-        )}
-      </article>
+          ) : (
+            <p className="mt-3 text-xs text-slate-500">No work history added yet.</p>
+          )}
+        </section>
+        <EducationHistoryCard
+          education={candidate.education}
+          educationType={candidate.educationType}
+          practicalLearningSummary={candidate.practicalLearningSummary}
+        />
+      </section>
+
+      <PortfolioShowcase candidate={candidate} />
 
       <CandidateActionPanels
         candidateId={candidate.id}
         candidateName={candidate.fullName}
+        candidateIsVerified={candidate.isVerifiedByAdmin === true}
         recruiterName={recruiter.fullName}
         companyName={recruiter.companyName}
       />

@@ -14,6 +14,7 @@ import type {
   RecruiterInterviewThread,
 } from '@/types';
 import { requireRoleSession } from '@/lib/authGuard';
+import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 type PipelineEntry =
   | { kind: 'invite'; item: RecruiterInterviewThread }
@@ -89,12 +90,17 @@ async function RecruiterPipelineContent() {
                 <article key={`${kind}-${item.id}`} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <Link
-                        href={`/recruiter/candidates/${item.candidate.id}`}
-                        className="text-xs font-bold text-indigo-700 hover:underline"
-                      >
-                        {item.candidate.fullName}
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          href={`/recruiter/candidates/${item.candidate.id}`}
+                          className="text-xs font-bold text-indigo-700 hover:underline"
+                        >
+                          {item.candidate.fullName}
+                        </Link>
+                        {item.candidate.isVerifiedByAdmin && (
+                          <VerifiedBadge role="candidate" variant="icon" />
+                        )}
+                      </div>
                       <p className="text-[11px] text-slate-500">{item.candidate.headline}</p>
                     </div>
                     <span className="text-[11px] text-slate-400">{item.createdAt}</span>

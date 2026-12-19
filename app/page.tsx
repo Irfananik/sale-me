@@ -4,15 +4,17 @@ import {
   getFilteredCandidates,
   getActiveRecruiterProfile,
   getRecruiterRightSidebarStats,
+  getRecruiterShortlistedCandidateUserIds,
 } from '@/actions/recruiterActions';
 import TalentFeedClient from '@/components/recruiter/TalentFeedClient';
 
 async function LiveTalentFeed() {
   await connection();
-  const [candidates, sidebarStats, recruiterProfile] = await Promise.all([
+  const recruiterProfile = await getActiveRecruiterProfile();
+  const [candidates, sidebarStats, savedCandidateIds] = await Promise.all([
     getFilteredCandidates(),
     getRecruiterRightSidebarStats(),
-    getActiveRecruiterProfile(),
+    getRecruiterShortlistedCandidateUserIds(),
   ]);
 
   return (
@@ -20,6 +22,8 @@ async function LiveTalentFeed() {
       initialCandidates={candidates}
       sidebarStats={sidebarStats}
       recruiterProfile={recruiterProfile}
+      viewerRole={recruiterProfile ? 'recruiter' : null}
+      initialSavedCandidateIds={savedCandidateIds}
     />
   );
 }

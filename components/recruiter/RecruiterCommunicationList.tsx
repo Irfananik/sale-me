@@ -201,12 +201,17 @@ export default function RecruiterCommunicationList(props: Props) {
             <article key={`${entry.type}-${thread.id}`} className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
               <header className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <Link
-                    href={`/recruiter/candidates/${thread.candidate.id}`}
-                    className="text-sm font-bold text-indigo-700 hover:underline"
-                  >
-                    {thread.candidate.fullName}
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Link
+                      href={`/recruiter/candidates/${thread.candidate.id}`}
+                      className="text-sm font-bold text-indigo-700 hover:underline"
+                    >
+                      {thread.candidate.fullName}
+                    </Link>
+                    {thread.candidate.isVerifiedByAdmin && (
+                      <VerifiedBadge role="candidate" variant="icon" />
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500">{thread.candidate.headline}</p>
                 </div>
                 <div className="text-right">

@@ -5,12 +5,14 @@ import { useRouter } from 'next/navigation';
 import { MessageSquarePlus, Send, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { submitRecruiterFeedback, sendInterviewInvite } from '@/actions/recruiterActions';
 import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
+import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 interface CandidateActionPanelsProps {
   candidateId: string;
   candidateName: string;
   recruiterName: string;
   companyName: string;
+  candidateIsVerified: boolean;
 }
 
 export default function CandidateActionPanels({
@@ -18,6 +20,7 @@ export default function CandidateActionPanels({
   candidateName,
   recruiterName: initialRecruiterName,
   companyName: initialCompanyName,
+  candidateIsVerified,
 }: CandidateActionPanelsProps) {
   const router = useRouter();
   // Feedback state
@@ -202,6 +205,10 @@ export default function CandidateActionPanels({
         <div className="flex items-center gap-2">
           <MessageSquarePlus className="h-4 w-4 text-indigo-600" />
           <h2 className="text-sm font-bold text-slate-900">Leave Constructive Feedback</h2>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-semibold text-slate-700">{candidateName}</span>
+          {candidateIsVerified && <VerifiedBadge role="candidate" variant="icon" />}
         </div>
         <p className="mt-0.5 text-xs text-slate-500">
           Share portfolio or technical evaluation notes visible in candidate insights

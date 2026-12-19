@@ -16,6 +16,8 @@ import {
 import { getCandidateDashboardData } from '@/actions/candidateActions';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 import RecruiterProfileButton from '@/components/candidate/RecruiterProfileButton';
+import PortfolioShowcase from '@/components/candidate/PortfolioShowcase';
+import CompanyWebsiteLink from '@/components/candidate/CompanyWebsiteLink';
 
 const AVAILABILITY_LABELS: Record<string, { label: string; badge: string }> = {
   actively_looking: {
@@ -150,6 +152,8 @@ async function LiveCandidateOverview() {
             </div>
           </section>
 
+          <PortfolioShowcase candidate={candidate} />
+
           {/* Live Metrics Row */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -214,6 +218,9 @@ async function LiveCandidateOverview() {
                       </p>
                       <p className="text-xs font-medium text-indigo-600">
                         {work.company}
+                        {work.companyWebsite && (
+                          <CompanyWebsiteLink url={work.companyWebsite} />
+                        )}
                         {work.location ? ` · ${work.location}` : ''}
                       </p>
                       <p className="mt-0.5 text-[11px] text-slate-500">
@@ -249,14 +256,18 @@ async function LiveCandidateOverview() {
                       className="rounded-xl border border-slate-100 bg-slate-50/70 p-3"
                     >
                       <p className="text-xs font-bold text-slate-900">
-                        {edu.degree} in {edu.fieldOfStudy}
+                        {[edu.degree, edu.fieldOfStudy].filter(Boolean).join(' in ')}
                       </p>
                       <p className="text-xs font-medium text-slate-700">
                         {edu.institution}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        Graduation: {edu.graduationYear}
-                      </p>
+                      {edu.isCurrent ? (
+                        <p className="mt-0.5 text-[11px] text-slate-500">Currently studying</p>
+                      ) : typeof edu.graduationYear === 'number' ? (
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          Graduation: {edu.graduationYear}
+                        </p>
+                      ) : null}
                     </div>
                   ))}
                 </div>

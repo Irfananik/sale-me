@@ -4,11 +4,16 @@ export type AccountStatus = 'active' | 'suspended' | 'pending_approval';
 
 export interface EducationItem {
   id: string;
+  entryType: 'degree' | 'course';
   degree: string;
-  fieldOfStudy: string;
+  fieldOfStudy?: string;
   institution: string;
-  graduationYear: number;
+  graduationYear?: number;
+  isCurrent?: boolean;
+  certificateUrl: string;
 }
+
+export type EducationType = 'formal' | 'self_taught';
 
 export type CommunicationSenderRole = 'candidate' | 'recruiter' | 'admin';
 
@@ -54,6 +59,7 @@ export interface WorkHistoryItem {
   id: string;
   jobTitle: string;
   company: string;
+  companyWebsite: string;
   location: string;
   startDate: string;
   endDate: string;
@@ -61,8 +67,25 @@ export interface WorkHistoryItem {
   description: string;
 }
 
+export interface LatestEducationSummary {
+  summary: string;
+  degree: string;
+  institution: string;
+  fieldOfStudy?: string;
+  graduationYear?: number;
+  isCurrent: boolean;
+}
+
+export interface FeaturedProjectData {
+  title: string;
+  description: string;
+  imageUrl: string;
+  githubUrl: string;
+}
+
 export interface CandidateProfileData {
   id: string;
+  userId?: string;
   fullName: string;
   isVerifiedByAdmin?: boolean;
   avatarUrl?: string;
@@ -73,11 +96,33 @@ export interface CandidateProfileData {
   location: string;
   availability: 'actively_looking' | 'open_to_offers' | 'not_available';
   education: EducationItem[];
+  educationType: EducationType;
+  practicalLearningSummary: string;
+  latestEducation: LatestEducationSummary | null;
   workHistory?: WorkHistoryItem[];
+  portfolioUrl: string;
+  resumeUrl: string;
+  featuredProject: FeaturedProjectData;
   isFreshGraduate?: boolean;
   profileViewsCount: number;
   feedbackCount: number;
   invitationsCount: number;
+}
+
+export interface ShortlistedCandidateItem {
+  candidateUserId: string;
+  candidateId: string;
+  fullName: string;
+  headline: string;
+  skills: string[];
+  isVerifiedByAdmin: boolean;
+  note: string;
+  savedAt: string;
+  hasInvited: boolean;
+}
+
+export interface RecruiterDashboardData {
+  shortlistedCandidates: ShortlistedCandidateItem[];
 }
 
 export interface RecruiterProfileData {
@@ -171,6 +216,9 @@ export interface RecruiterCommunicationCandidate {
   fullName: string;
   avatarUrl: string;
   headline: string;
+  isVerifiedByAdmin: boolean;
+  latestEducation: LatestEducationSummary | null;
+  workHistory: WorkHistoryItem[];
 }
 
 export interface RecruiterFeedbackThread extends FeedbackNoteItem {

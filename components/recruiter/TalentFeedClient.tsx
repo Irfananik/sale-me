@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { AlertCircle, CheckCircle2, Loader2, Send, X } from 'lucide-react';
 import {
   sendInterviewInvite,
+  toggleSavedCandidate,
   type RecruiterRightSidebarStats,
 } from '@/actions/recruiterActions';
 import { CandidateProfileData } from '@/types';
@@ -21,6 +22,8 @@ interface TalentFeedClientProps {
   initialCandidates: CandidateProfileData[];
   sidebarStats?: RecruiterRightSidebarStats;
   recruiterProfile?: RecruiterProfileData | null;
+  viewerRole: 'recruiter' | null;
+  initialSavedCandidateIds: string[];
 }
 
 interface InviteNotice {
@@ -32,18 +35,25 @@ export default function TalentFeedClient({
   initialCandidates,
   sidebarStats,
   recruiterProfile,
+  viewerRole,
+  initialSavedCandidateIds,
 }: TalentFeedClientProps) {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSkill, setSelectedSkill] = useState('All');
   const [minExperience, setMinExperience] = useState(0);
   const [availabilityFilter, setAvailabilityFilter] = useState('all');
+  const [hasPortfolioOrProject, setHasPortfolioOrProject] = useState(false);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [shortlistedOnly, setShortlistedOnly] = useState(false);
+  const [savedCandidateIds, setSavedCandidateIds] = useState(initialSavedCandidateIds);
   const [inviteCandidate, setInviteCandidate] = useState<CandidateProfileData | null>(null);
   const [jobRole, setJobRole] = useState('');
   const [inviteMessage, setInviteMessage] = useState('');
   const [inviteNotice, setInviteNotice] = useState<InviteNotice | null>(null);
   const [showInviteConfirmation, setShowInviteConfirmation] = useState(false);
   const [isInvitePending, startInviteTransition] = useTransition();
+  const [isSavePending, startSaveTransition] = useTransition();
 
   const filteredCandidates = useMemo(() => {
     return initialCandidates.filter((cand) => {
@@ -63,23 +73,98 @@ export default function TalentFeedClient({
 
       const matchesAvailability =
         availabilityFilter === 'all' || cand.availability === availabilityFilter;
+      const matchesProofOfWork =
+        !hasPortfolioOrProject ||
+        Boolean(
+          cand.portfolioUrl ||
+            cand.resumeUrl ||
+            cand.featuredProject?.title ||
+            cand.featuredProject?.githubUrl
+        );
+      const matchesVerified = !verifiedOnly || cand.isVerifiedByAdmin === true;
+      const matchesShortlisted =
+        !shortlistedOnly || Boolean(cand.userId && savedCandidateIds.includes(cand.userId));
 
-      return matchesQuery && matchesSkill && matchesExp && matchesAvailability;
+      return (
+        matchesQuery &&
+        matchesSkill &&
+        matchesExp &&
+        matchesAvailability &&
+        matchesProofOfWork &&
+        matchesVerified &&
+        matchesShortlisted
+      );
     });
-  }, [initialCandidates, searchQuery, selectedSkill, minExperience, availabilityFilter]);
+  }, [
+    initialCandidates,
+    searchQuery,
+    selectedSkill,
+    minExperience,
+    availabilityFilter,
+    hasPortfolioOrProject,
+    verifiedOnly,
+    shortlistedOnly,
+    savedCandidateIds,
+  ]);
 
   const handleReset = () => {
     setSearchQuery('');
     setSelectedSkill('All');
     setMinExperience(0);
     setAvailabilityFilter('all');
+    setHasPortfolioOrProject(false);
+    setVerifiedOnly(false);
+    setShortlistedOnly(false);
   };
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() ||
+      selectedSkill !== 'All' ||
+      minExperience > 0 ||
+      availabilityFilter !== 'all' ||
+      hasPortfolioOrProject ||
+      verifiedOnly ||
+      shortlistedOnly
+  );
 
   const handleInviteClick = (candidate: CandidateProfileData) => {
     setInviteNotice(null);
     setJobRole('');
     setInviteMessage('');
     setInviteCandidate(candidate);
+  };
+
+  const handleToggleSave = (candidateUserId: string) => {
+    const wasSaved = savedCandidateIds.includes(candidateUserId);
+    setSavedCandidateIds((current) =>
+      wasSaved
+        ? current.filter((id) => id !== candidateUserId)
+        : [...current, candidateUserId]
+    );
+    startSaveTransition(async () => {
+      try {
+        const result = await toggleSavedCandidate(candidateUserId);
+        if (result.error) {
+          setSavedCandidateIds((current) =>
+            wasSaved
+              ? [...new Set([...current, candidateUserId])]
+              : current.filter((id) => id !== candidateUserId)
+          );
+          setInviteNotice({ type: 'error', message: result.error });
+          return;
+        }
+        setSavedCandidateIds(result.savedIds);
+      } catch (error) {
+        setSavedCandidateIds((current) =>
+          wasSaved
+            ? [...new Set([...current, candidateUserId])]
+            : current.filter((id) => id !== candidateUserId)
+        );
+        setInviteNotice({
+          type: 'error',
+          message: error instanceof Error ? error.message : 'Could not update shortlist.',
+        });
+      }
+    });
   };
 
   const handleInviteSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -269,12 +354,33 @@ export default function TalentFeedClient({
             setMinExperience={setMinExperience}
             availabilityFilter={availabilityFilter}
             setAvailabilityFilter={setAvailabilityFilter}
+            hasPortfolioOrProject={hasPortfolioOrProject}
+            setHasPortfolioOrProject={setHasPortfolioOrProject}
+            verifiedOnly={verifiedOnly}
+            setVerifiedOnly={setVerifiedOnly}
+            viewerRole={viewerRole}
+            shortlistedOnly={shortlistedOnly}
+            setShortlistedOnly={setShortlistedOnly}
+            savedCount={savedCandidateIds.length}
             onReset={handleReset}
           />
 
           <div className="flex items-center justify-between px-1 text-xs font-medium text-slate-500">
-            <span>Showing {filteredCandidates.length} candidate(s)</span>
-            <span>Sorted by: Recently Active</span>
+            <span>
+              Showing {filteredCandidates.length} of {initialCandidates.length} candidates
+            </span>
+            <div className="flex items-center gap-3">
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="font-semibold text-indigo-600 hover:text-indigo-700"
+                >
+                  Clear filters
+                </button>
+              )}
+              <span className="hidden sm:inline">Sorted by: Recently Active</span>
+            </div>
           </div>
 
           {filteredCandidates.length > 0 ? (
@@ -284,6 +390,10 @@ export default function TalentFeedClient({
                   key={candidate.id}
                   candidate={candidate}
                   onInviteClick={handleInviteClick}
+                  viewerRole={viewerRole}
+                  isSaved={Boolean(candidate.userId && savedCandidateIds.includes(candidate.userId))}
+                  isSavePending={isSavePending}
+                  onToggleSave={handleToggleSave}
                 />
               ))}
             </div>
