@@ -71,7 +71,7 @@ export function CandidateLeftSidebar({
   }[availability];
 
   const links = [
-    { href: '/candidate', label: 'Candidate Overview', icon: LayoutDashboard, badgeCount: 0 },
+    { href: '/candidate', label: 'My Profile Overview', icon: LayoutDashboard, badgeCount: 0 },
     { href: '/candidate/profile', label: 'Edit Profile & Skills', icon: Edit3, badgeCount: 0 },
     {
       href: '/candidate/insights',

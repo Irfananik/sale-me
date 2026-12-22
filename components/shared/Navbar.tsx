@@ -38,7 +38,7 @@ export default function Navbar() {
     : !session?.user
       ? [{ href: '/', label: 'Talent Hub', icon: Briefcase }]
       : role === 'candidate'
-        ? [{ href: '/candidate', label: 'Candidate', icon: UserCheck }]
+        ? [{ href: '/candidate', label: 'My Profile', icon: UserCheck }]
         : role === 'recruiter'
           ? [{ href: '/', label: 'Talent Hub', icon: Briefcase }]
           : role === 'admin'

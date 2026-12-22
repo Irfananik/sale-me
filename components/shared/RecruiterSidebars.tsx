@@ -170,7 +170,7 @@ export function RecruiterLeftSidebar({
               icon: Users,
               badgeCount: badges.pipelineCount,
             },
-            { href: '/recruiter', label: 'Recruiter Overview', icon: Building2, badgeCount: 0 },
+            { href: '/recruiter', label: 'My Profile Overview', icon: Building2, badgeCount: 0 },
             { href: '/recruiter/profile', label: 'Edit Profile', icon: UserCheck, badgeCount: 0 },
             {
               href: '/recruiter/feedback',
