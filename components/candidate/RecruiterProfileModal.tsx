@@ -6,6 +6,7 @@ import { BriefcaseBusiness, Building2, ExternalLink, Loader2, MapPin, X } from '
 import { getRecruiterPublicProfile } from '@/actions/candidateActions';
 import type { RecruiterPublicProfile } from '@/types';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
+import PublicIdTag from '@/components/ui/PublicIdTag';
 
 interface RecruiterProfileModalProps {
   recruiterUserId: string | null;
@@ -140,6 +141,7 @@ export default function RecruiterProfileModal({
                   <VerifiedBadge role="recruiter" variant="pill" />
                 )}
               </div>
+              <PublicIdTag publicId={profile?.publicId} />
               <p className="mt-1 text-xs text-slate-500">
                 {profile?.jobTitle || profile?.companyName || 'Recruiter'}
                 {profile?.jobTitle && profile.companyName ? ` · ${profile.companyName}` : ''}

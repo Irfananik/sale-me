@@ -6,16 +6,32 @@ import {
   getRecruiterRightSidebarStats,
   getRecruiterShortlistedCandidateUserIds,
 } from '@/actions/recruiterActions';
+import { getRecruiterAssessments } from '@/actions/assessmentActions';
+import { getMyHiringPipelines } from '@/actions/pipelineActions';
+import { ACTIVE_PIPELINE_STATUSES } from '@/lib/pipelineStatus';
 import TalentFeedClient from '@/components/recruiter/TalentFeedClient';
 
 async function LiveTalentFeed() {
   await connection();
   const recruiterProfile = await getActiveRecruiterProfile();
-  const [candidates, sidebarStats, savedCandidateIds] = await Promise.all([
+  const [
+    candidates,
+    sidebarStats,
+    savedCandidateIds,
+    assessments,
+    pipelines,
+  ] = await Promise.all([
     getFilteredCandidates(),
     getRecruiterRightSidebarStats(),
     getRecruiterShortlistedCandidateUserIds(),
+    getRecruiterAssessments(),
+    getMyHiringPipelines(),
   ]);
+  const activePipelineStatuses = Object.fromEntries(
+    pipelines
+      .filter((pipeline) => ACTIVE_PIPELINE_STATUSES.includes(pipeline.status))
+      .map((pipeline) => [pipeline.candidateUserId, pipeline.status])
+  );
 
   return (
     <TalentFeedClient
@@ -24,6 +40,8 @@ async function LiveTalentFeed() {
       recruiterProfile={recruiterProfile}
       viewerRole={recruiterProfile ? 'recruiter' : null}
       initialSavedCandidateIds={savedCandidateIds}
+      assessments={assessments}
+      activePipelineStatuses={activePipelineStatuses}
     />
   );
 }

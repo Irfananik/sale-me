@@ -9,8 +9,14 @@ import {
   getRecruiterShortlistedCandidates,
   getRecruiterOverviewStats,
 } from '@/actions/recruiterActions';
+import { getHiringFunnelData, getMyHiringPipelines } from '@/actions/pipelineActions';
+import { getRecruiterAssessments } from '@/actions/assessmentActions';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 import ShortlistedCandidatesCard from '@/components/recruiter/ShortlistedCandidatesCard';
+import PublicIdTag from '@/components/ui/PublicIdTag';
+import LocalizedText from '@/components/shared/LocalizedText';
+import RecruiterHiringChart from '@/components/charts/RecruiterHiringChart';
+import HiringPipelineManager from '@/components/recruiter/HiringPipelineManager';
 
 function getInitials(name: string): string {
   return name
@@ -30,9 +36,12 @@ async function RecruiterOverviewContent({
 }) {
   await connection();
   const { notice } = await searchParams;
-  const [profile, stats] = await Promise.all([
+  const [hiringPipelines, assessments, profile, stats, hiringFunnel] = await Promise.all([
+    getMyHiringPipelines(),
+    getRecruiterAssessments(),
     getActiveRecruiterProfile(),
     getRecruiterOverviewStats(),
+    getHiringFunnelData(),
   ]);
   const shortlistedCandidates = await getRecruiterShortlistedCandidates();
   if (!profile || !stats) {
@@ -89,7 +98,9 @@ async function RecruiterOverviewContent({
       )}
       <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <div>
-          <h1 className="text-lg font-bold text-slate-900">Recruiter Overview</h1>
+          <h1 className="text-lg font-bold text-slate-900">
+            <LocalizedText messageKey="dashboard.recruiter" />
+          </h1>
           <p className="mt-1 text-xs text-slate-500">
             Your company profile and communication activity.
           </p>
@@ -138,6 +149,7 @@ async function RecruiterOverviewContent({
                 {profile.companyName}
               </span>
             </div>
+            <PublicIdTag publicId={profile.publicId} copyable />
             <p className="mt-1 text-sm font-medium text-slate-700">{profile.jobTitle}</p>
             <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
               <Building2 className="h-3.5 w-3.5" />
@@ -183,6 +195,8 @@ async function RecruiterOverviewContent({
         ))}
       </div>
 
+      <RecruiterHiringChart data={hiringFunnel} />
+      <HiringPipelineManager pipelines={hiringPipelines} assessments={assessments} />
       <ShortlistedCandidatesCard candidates={shortlistedCandidates} />
     </section>
   );

@@ -1,24 +1,24 @@
 import { Suspense } from 'react';
-import Image from 'next/image';
 import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import {
-  Eye,
   MessageSquareText,
-  Mail,
   MapPin,
   Briefcase,
   GraduationCap,
   PencilLine,
-  CheckCircle2,
-  Clock,
 } from 'lucide-react';
 import { getCandidateDashboardData } from '@/actions/candidateActions';
+import { getCareerFunnelData, getMyHiringPipelines } from '@/actions/pipelineActions';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 import RecruiterProfileButton from '@/components/candidate/RecruiterProfileButton';
 import PortfolioShowcase from '@/components/candidate/PortfolioShowcase';
 import CompanyWebsiteLink from '@/components/candidate/CompanyWebsiteLink';
+import PublicIdTag from '@/components/ui/PublicIdTag';
+import CandidateProfileInsight from '@/components/candidate/CandidateProfileInsight';
+import CandidatePipelineList from '@/components/candidate/CandidatePipelineList';
+import { ACTIVE_PIPELINE_STATUSES } from '@/lib/pipelineStatus';
 
 const AVAILABILITY_LABELS: Record<string, { label: string; badge: string }> = {
   actively_looking: {
@@ -48,12 +48,19 @@ function getInitials(name: string): string {
 async function LiveCandidateOverview() {
   await connection();
 
-  const data = await getCandidateDashboardData();
+  const pipelineItems = await getMyHiringPipelines();
+  const [data, careerFunnel] = await Promise.all([
+    getCandidateDashboardData(),
+    getCareerFunnelData(),
+  ]);
   if (!data) {
     redirect('/login');
   }
 
-  const { candidate, feedback, invitations } = data;
+  const { candidate, feedback, recentProfileViews, totalProfileVisits } = data;
+  const activePipelineCount = pipelineItems.filter((pipeline) =>
+    ACTIVE_PIPELINE_STATUSES.includes(pipeline.status)
+  ).length;
   const availability =
     AVAILABILITY_LABELS[candidate.availability] ||
     AVAILABILITY_LABELS.actively_looking;
@@ -90,6 +97,7 @@ async function LiveCandidateOverview() {
                       {availability.label}
                     </span>
                   </div>
+                  <PublicIdTag publicId={candidate.publicId} copyable />
                   <p className="mt-1 text-sm font-medium text-slate-700">
                     {candidate.headline}
                   </p>
@@ -156,19 +164,7 @@ async function LiveCandidateOverview() {
           <PortfolioShowcase candidate={candidate} />
 
           {/* Live Metrics Row */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">
-                  Profile Views
-                </span>
-                <Eye className="h-4 w-4 text-indigo-600" />
-              </div>
-              <p className="mt-2 text-2xl font-extrabold text-slate-900">
-                {candidate.profileViewsCount}
-              </p>
-            </div>
-
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">
@@ -184,15 +180,25 @@ async function LiveCandidateOverview() {
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">
-                  Interview Invites
+                  Active Hiring Pipelines
                 </span>
-                <Mail className="h-4 w-4 text-amber-600" />
+                <MessageSquareText className="h-4 w-4 text-amber-600" />
               </div>
               <p className="mt-2 text-2xl font-extrabold text-slate-900">
-                {invitations.length}
+                {activePipelineCount}
               </p>
             </div>
           </section>
+
+          <CandidateProfileInsight
+            candidate={candidate}
+            careerFunnel={careerFunnel}
+            recentProfileViews={recentProfileViews}
+            totalProfileVisits={totalProfileVisits}
+          />
+          <div id="hiring-pipelines" className="scroll-mt-24">
+            <CandidatePipelineList pipelines={pipelineItems} />
+          </div>
 
           {/* Work History & Education Grid */}
           <section className="grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -280,73 +286,8 @@ async function LiveCandidateOverview() {
             </div>
           </section>
 
-          {/* Recent Invitations & Recruiter Feedback */}
-          <section className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            {/* Invitations */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-slate-900">
-                  Recent Interview Invitations
-                </h2>
-                <Link
-                  href="/candidate/invitations"
-                  className="text-xs font-semibold text-indigo-600 hover:underline"
-                >
-                  View all
-                </Link>
-              </div>
-
-              {invitations.length > 0 ? (
-                <div className="mt-3 space-y-3">
-                  {invitations.slice(0, 3).map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="rounded-xl border border-slate-100 p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-slate-900">
-                          {inv.jobRole}
-                        </p>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 capitalize">
-                          {inv.status === 'accepted' ? (
-                            <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                          ) : (
-                            <Clock className="h-3 w-3 text-amber-600" />
-                          )}
-                          {inv.status}
-                        </span>
-                      </div>
-                      <p className="text-xs font-medium text-indigo-600">
-                        {inv.companyLogoUrl && (
-                          <Image
-                            src={inv.companyLogoUrl}
-                            alt=""
-                            width={18}
-                            height={18}
-                            unoptimized
-                            className="mr-1 inline-block h-[18px] w-[18px] rounded border border-slate-200 bg-white object-contain p-0.5 align-middle"
-                          />
-                        )}
-                        {inv.companyName} ·{' '}
-                        <RecruiterProfileButton
-                          recruiterUserId={inv.recruiterId}
-                          recruiterName={inv.recruiterName}
-                          isVerifiedByAdmin={inv.isVerifiedByAdmin}
-                        />
-                      </p>
-                      <p className="mt-1 line-clamp-2 text-xs text-slate-600">
-                        {inv.message}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-3 text-xs text-slate-500">
-                  No interview invitations yet. Keep your profile updated to attract recruiters.
-                </p>
-              )}
-            </div>
-
+          {/* Recruiter Feedback */}
+          <section>
             {/* Feedback Notes */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
               <div className="flex items-center justify-between">

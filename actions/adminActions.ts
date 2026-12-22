@@ -35,6 +35,8 @@ import { CandidateProfile } from '@/models/CandidateProfile';
 import { FeedbackNote } from '@/models/FeedbackNote';
 import { InterviewInvite } from '@/models/InterviewInvite';
 import { RecruiterProfile } from '@/models/RecruiterProfile';
+import { Notification } from '@/models/Notification';
+import { ensureUserPublicId, generateRolePublicId } from '@/lib/publicId';
 
 type AuthSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
 
@@ -46,6 +48,8 @@ interface BetterAuthUserDocument extends MongoDocument {
   image?: string | null;
   companyName?: string;
   createdAt?: Date | string;
+  publicId?: string;
+  deletedAt?: Date | null;
 }
 
 interface RawCandidateProfile {
@@ -229,6 +233,12 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     .find({})
     .sort({ createdAt: -1 })
     .toArray();
+  await Promise.all(
+    allUsers.map(async (user) => {
+      if (user.publicId || user.deletedAt != null) return;
+      user.publicId = (await ensureUserPublicId(user._id.toString())) || undefined;
+    })
+  );
   const recruiterUserIds = allUsers
     .filter((user) => user.role === 'recruiter')
     .map((user) => user._id.toString());
@@ -278,6 +288,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     userId: currentUserId,
     email: currentUser.email || session.user.email || '',
     fullName: currentProfile.fullName,
+    publicId: currentUser.publicId,
     avatarUrl: currentProfile.avatarUrl || '',
     jobTitle: currentProfile.jobTitle || 'System Administrator',
     bio: currentProfile.bio || '',
@@ -291,6 +302,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         userId: user._id.toString(),
         email: user.email || '',
         fullName: user.name || profile?.fullName || 'Administrator',
+        publicId: user.publicId,
         avatarUrl: profile?.avatarUrl || user.image || '',
         jobTitle: profile?.jobTitle || 'System Administrator',
         status: normalizeStatus(user.status),
@@ -308,6 +320,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       return {
         id,
         name: user.name || '',
+        publicId: user.publicId,
         email: user.email || '',
         avatarUrl: user.image || candidate?.avatarUrl || '',
         role,
@@ -549,9 +562,13 @@ export async function verifyAndCreateAdmin(
   let userId: string;
   if (existingUser) {
     userId = existingUser._id.toString();
+    const publicId =
+      existingUser.role === 'admin' && typeof existingUser.publicId === 'string'
+        ? existingUser.publicId
+        : await generateRolePublicId('admin');
     await userCollection.updateOne(
       { _id: existingUser._id },
-      { $set: { role: 'admin', status: 'active', updatedAt: now } }
+      { $set: { role: 'admin', status: 'active', publicId, updatedAt: now } }
     );
   } else {
     const inserted = await userCollection.insertOne({
@@ -560,6 +577,7 @@ export async function verifyAndCreateAdmin(
       emailVerified: true,
       image: '',
       role: 'admin',
+      publicId: await generateRolePublicId('admin'),
       companyName: '',
       status: 'active',
       createdAt: now,
@@ -684,6 +702,7 @@ export async function updateUserRole(
     {
       $set: {
         role: nextRole,
+        publicId: await generateRolePublicId(nextRole),
         ...(nextRole === 'admin' ? { status: 'active' } : {}),
         updatedAt: new Date(),
       },
@@ -974,13 +993,36 @@ export async function sendPlatformAnnouncement(input: {
   }
 
   await connectDB();
-  await PlatformAnnouncement.create({
+  const announcement = await PlatformAnnouncement.create({
     title,
     message,
     audience: input.audience,
     severity: input.severity,
     createdByAdminName: getActorName(session),
   });
+  const roles = input.audience === 'all'
+    ? ['candidate', 'recruiter', 'admin']
+    : [input.audience];
+  const recipients = await getUserCollection()
+    .find({
+      role: { $in: roles },
+      status: { $ne: 'suspended' },
+      deletedAt: null,
+    })
+    .project<{ _id: Types.ObjectId }>({ _id: 1 })
+    .toArray();
+  if (recipients.length) {
+    await Notification.insertMany(
+      recipients.map((recipient) => ({
+        recipientUserId: recipient._id.toString(),
+        type: 'news_posted',
+        title,
+        message,
+        linkUrl: '/',
+        dedupeKey: `news_posted:${announcement._id.toString()}`,
+      }))
+    );
+  }
   await logActivity(session, `Broadcast "${title}" to ${input.audience} users.`);
   revalidateAnnouncementPaths();
   return { success: true };

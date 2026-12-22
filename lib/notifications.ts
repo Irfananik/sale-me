@@ -1,0 +1,55 @@
+import 'server-only';
+
+import { connectDB } from '@/lib/db';
+import { Notification } from '@/models/Notification';
+import type { NotificationType } from '@/types';
+
+export interface CreateNotificationInput {
+  recipientUserId: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  linkUrl?: string;
+  actorCompanyName?: string;
+  dedupeKey?: string;
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 11000
+  );
+}
+
+export async function createNotification(
+  input: CreateNotificationInput
+): Promise<void> {
+  await connectDB();
+  const notification = {
+    recipientUserId: input.recipientUserId,
+    type: input.type,
+    title: input.title,
+    message: input.message,
+    linkUrl: input.linkUrl || '',
+    actorCompanyName: input.actorCompanyName || '',
+    dedupeKey: input.dedupeKey || '',
+  };
+
+  if (input.dedupeKey) {
+    try {
+      await Notification.updateOne(
+        { recipientUserId: input.recipientUserId, dedupeKey: input.dedupeKey },
+        { $setOnInsert: notification },
+        { upsert: true }
+      );
+    } catch (error) {
+      if (isDuplicateKeyError(error)) return;
+      throw error;
+    }
+    return;
+  }
+
+  await Notification.create(notification);
+}

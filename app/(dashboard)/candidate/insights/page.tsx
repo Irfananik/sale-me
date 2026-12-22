@@ -4,19 +4,23 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import {
   ArrowLeft,
-  Eye,
   MessageSquareText,
   Sparkles,
   PencilLine,
 } from 'lucide-react';
 import { getCandidateDashboardData } from '@/actions/candidateActions';
+import { getCareerFunnelData } from '@/actions/pipelineActions';
+import CandidateProfileInsight from '@/components/candidate/CandidateProfileInsight';
 import FeedbackListClient from '@/components/candidate/FeedbackListClient';
 import CommunicationReadTracker from '@/components/shared/CommunicationReadTracker';
 
 async function LiveCandidateInsights() {
   await connection();
 
-  const data = await getCandidateDashboardData();
+  const [data, careerFunnel] = await Promise.all([
+    getCandidateDashboardData(),
+    getCareerFunnelData(),
+  ]);
   if (!data) {
     redirect('/login');
   }
@@ -45,12 +49,17 @@ async function LiveCandidateInsights() {
             </Link>
           </div>
 
+          <CandidateProfileInsight
+            candidate={candidate}
+            careerFunnel={careerFunnel}
+            recentProfileViews={data.recentProfileViews}
+            totalProfileVisits={data.totalProfileVisits}
+          />
+
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  Profile Visibility &amp; Skills
-                </h2>
+                <h2 className="text-sm font-bold text-slate-900">Skills</h2>
                 <p className="text-xs text-slate-500">
                   Skills recruiters use to filter and discover your profile
                 </p>
@@ -65,16 +74,6 @@ async function LiveCandidateInsights() {
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border border-slate-100 bg-slate-50 p-3.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                  <span>Total Profile Views</span>
-                  <Eye className="h-4 w-4 text-indigo-600" />
-                </div>
-                <p className="mt-1.5 text-xl font-bold text-slate-900">
-                  {candidate.profileViewsCount}
-                </p>
-              </div>
-
               <div className="rounded-lg border border-slate-100 bg-slate-50 p-3.5">
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
                   <span>Published Skills</span>

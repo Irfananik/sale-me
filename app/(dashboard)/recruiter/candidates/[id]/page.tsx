@@ -5,26 +5,44 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { ArrowLeft, Briefcase, Clock3, MapPin } from 'lucide-react';
 import { getActiveRecruiterProfile, getCandidateById } from '@/actions/recruiterActions';
+import { getRecruiterAssessments } from '@/actions/assessmentActions';
+import { getMyHiringPipelines } from '@/actions/pipelineActions';
 import CandidateActionPanels from '@/components/recruiter/CandidateActionPanels';
+import InviteCandidateModal from '@/components/recruiter/InviteCandidateModal';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 import PortfolioShowcase from '@/components/candidate/PortfolioShowcase';
 import CompanyWebsiteLink from '@/components/candidate/CompanyWebsiteLink';
 import EducationHistoryCard from '@/components/candidate/EducationHistoryCard';
+import PublicIdTag from '@/components/ui/PublicIdTag';
+import { recordCandidateProfileVisit } from '@/actions/visitActions';
+import { ACTIVE_PIPELINE_STATUSES } from '@/lib/pipelineStatus';
 
 async function CandidateDetails({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ invite?: string }>;
 }) {
   await connection();
-  const { id } = await params;
-  const [data, recruiter] = await Promise.all([
+  const [{ id }, { invite }] = await Promise.all([params, searchParams]);
+  const [data, recruiter, assessments, pipelines] = await Promise.all([
     getCandidateById(id, true),
     getActiveRecruiterProfile(),
+    getRecruiterAssessments(),
+    getMyHiringPipelines(),
   ]);
   if (!data || !recruiter) notFound();
 
   const { candidate } = data;
+  const activePipeline = pipelines.find(
+    (pipeline) =>
+      pipeline.candidateUserId === candidate.userId &&
+      ACTIVE_PIPELINE_STATUSES.includes(pipeline.status)
+  );
+  if (candidate.userId && candidate.userId !== recruiter.userId) {
+    await recordCandidateProfileVisit(candidate.userId);
+  }
 
   return (
     <div className="space-y-5">
@@ -71,6 +89,7 @@ async function CandidateDetails({
                 <VerifiedBadge role="candidate" variant="pill" />
               )}
             </div>
+            <PublicIdTag publicId={candidate.publicId} copyable />
             <p className="mt-1 text-sm font-medium text-slate-700">{candidate.headline}</p>
             <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-500">
               <span className="inline-flex items-center gap-1">
@@ -164,18 +183,35 @@ async function CandidateDetails({
         recruiterName={recruiter.fullName}
         companyName={recruiter.companyName}
       />
+      {candidate.userId && (
+        <div className="flex justify-end">
+          <InviteCandidateModal
+            candidate={{
+              userId: candidate.userId,
+              fullName: candidate.fullName,
+              publicId: candidate.publicId,
+              isVerifiedByAdmin: candidate.isVerifiedByAdmin === true,
+            }}
+            assessments={assessments}
+            activePipelineStatus={activePipeline?.status}
+            initialOpen={invite === 'true' && !activePipeline}
+          />
+        </div>
+      )}
     </div>
   );
 }
 
 export default function CandidateDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ invite?: string }>;
 }) {
   return (
     <Suspense fallback={<div className="h-[34rem] animate-pulse rounded-2xl bg-slate-100" />}>
-      <CandidateDetails params={params} />
+      <CandidateDetails params={params} searchParams={searchParams} />
     </Suspense>
   );
 }

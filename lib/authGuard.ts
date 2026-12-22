@@ -8,6 +8,7 @@ import { redirect } from 'next/navigation';
 import type { UserRole } from '@/types';
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
+import { ensureUserPublicId } from '@/lib/publicId';
 
 type AuthSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
 
@@ -17,6 +18,8 @@ interface DatabaseAuthUser extends MongoDocument {
   status?: unknown;
   name?: string;
   email?: string;
+  publicId?: string;
+  deletedAt?: Date | null;
 }
 
 const roleHome: Record<UserRole, string> = {
@@ -49,15 +52,22 @@ async function getCurrentDatabaseUser(): Promise<{
     .collection<DatabaseAuthUser>('user')
     .findOne(
       { _id: new Types.ObjectId(session.user.id) },
-      { projection: { role: 1, status: 1, name: 1, email: 1 } }
+      { projection: { role: 1, status: 1, name: 1, email: 1, publicId: 1, deletedAt: 1 } }
     );
 
-  return user ? { session, user } : null;
+  if (!user) return null;
+  const publicId = user.publicId || await ensureUserPublicId(session.user.id);
+  return { session, user: { ...user, ...(publicId ? { publicId } : {}) } };
 }
 
 export async function getAuthenticatedRoleHome(): Promise<string | null> {
   const current = await getCurrentDatabaseUser();
-  if (!current || current.user.status === 'suspended' || !isUserRole(current.user.role)) {
+  if (
+    !current ||
+    current.user.status === 'suspended' ||
+    current.user.deletedAt != null ||
+    !isUserRole(current.user.role)
+  ) {
     return null;
   }
   return roleHome[current.user.role];
@@ -73,6 +83,9 @@ export async function requireRoleSession(
   }
 
   const { user, session } = current;
+  if (user.deletedAt != null) {
+    redirect('/login?error=deactivated');
+  }
   if (user.status === 'suspended') {
     redirect('/login?error=suspended');
   }

@@ -43,6 +43,8 @@ import {
 } from '@/actions/adminActions';
 import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
 import { authClient } from '@/lib/auth-client';
+import PublicIdTag from '@/components/ui/PublicIdTag';
+import LocalizedText from '@/components/shared/LocalizedText';
 import { compressImageFile, getDataUrlByteSize } from '@/lib/imageCompressor';
 import {
   formatProfessionalDateTime,
@@ -614,11 +616,12 @@ export default function AdminDashboardClient({
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-indigo-600 uppercase">
               <ShieldCheck className="h-4 w-4" />
-              Platform administration
+              <LocalizedText messageKey="dashboard.admin" />
             </div>
             <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">
               {currentAdmin.fullName}
             </h1>
+            <PublicIdTag publicId={currentAdmin.publicId} />
             <p className="text-sm text-slate-600">
               {currentAdmin.email} · {currentAdmin.jobTitle}
             </p>
@@ -699,6 +702,7 @@ export default function AdminDashboardClient({
                 <Avatar name={admin.fullName} src={admin.avatarUrl} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-slate-900">{admin.fullName}</p>
+                  <PublicIdTag publicId={admin.publicId} />
                   <p className="truncate text-xs text-slate-500">{admin.email}</p>
                   <p className="mt-1 truncate text-[11px] text-slate-500">{admin.jobTitle}</p>
                 </div>
@@ -790,7 +794,9 @@ export default function AdminDashboardClient({
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Account management</h2>
+            <h2 className="text-base font-semibold text-slate-900">
+              <LocalizedText messageKey="dashboard.userManagement" />
+            </h2>
             <p className="mt-1 text-sm text-slate-500">Review trust signals, access, and candidate visibility.</p>
           </div>
           <div className="flex items-center gap-2">
@@ -869,6 +875,7 @@ export default function AdminDashboardClient({
                       <Avatar name={user.name} src={user.avatarUrl} size={36} />
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-slate-900">{user.name || 'Unnamed member'}</p>
+                        <PublicIdTag publicId={user.publicId} />
                         <p className="mt-0.5 truncate text-xs text-slate-500">{user.email}</p>
                       </div>
                     </div>

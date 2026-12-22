@@ -1,4 +1,200 @@
 export type UserRole = 'candidate' | 'recruiter' | 'admin';
+export type PreferredTheme = 'light' | 'dark' | 'system';
+export type PreferredLocale = 'en' | 'ja';
+export type NotificationType =
+  | 'profile_visit'
+  | 'invite_received'
+  | 'assessment_assigned'
+  | 'deadline_reminder'
+  | 'deadline_missed'
+  | 'hiring_update'
+  | 'news_posted';
+
+export interface NotificationItem {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  linkUrl: string;
+  actorCompanyName: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface ProfileVisitItem {
+  id: string;
+  companyName: string;
+  visitedAt: string;
+}
+
+export type HiringTrack = 'assessment_first' | 'direct_interview';
+export type HiringPipelineStatus =
+  | 'invited'
+  | 'slot_selected'
+  | 'assessment_in_progress'
+  | 'assessment_completed'
+  | 'interview_slots_proposed'
+  | 'interview_scheduled'
+  | 'offer_sent'
+  | 'hired'
+  | 'rejected'
+  | 'no_show';
+export type AssessmentQuestionType = 'mcq' | 'short_answer';
+
+export interface AssessmentQuestionDraft {
+  localId: string;
+  type: AssessmentQuestionType;
+  prompt: string;
+  points: number;
+  options: string[];
+  correctOptionIndex: number | null;
+  expectedKeywords: string[];
+}
+
+export interface AssessmentQuestionPublic {
+  questionId: string;
+  type: AssessmentQuestionType;
+  prompt: string;
+  points: number;
+  options: string[];
+}
+
+export interface AssessmentBuilderItem {
+  id: string;
+  title: string;
+  description: string;
+  durationMinutes: number;
+  passingScorePercent: number;
+  questions: Array<AssessmentQuestionDraft & { questionId: string }>;
+  createdAt: string;
+}
+
+export interface AssessmentSlotItem {
+  slotId: string;
+  startAt: string;
+  endAt: string;
+  isBooked: boolean;
+}
+
+export interface SelectedAssessmentSlot {
+  slotId: string;
+  startAt: string;
+  endAt: string;
+}
+
+export interface InterviewDetailsItem {
+  meetingUrl: string;
+  locationOrPlatform: string;
+  formalMessage: string;
+  sharedAt: string | null;
+}
+
+export interface AssessmentAnswerDraft {
+  questionId: string;
+  selectedOptionIndex?: number;
+  writtenAnswer?: string;
+}
+
+export interface AssessmentAnswerResult extends AssessmentAnswerDraft {
+  pointsAwarded: number;
+}
+
+export interface AssessmentResultItem {
+  scoreEarned: number;
+  maxScore: number;
+  percentage: number;
+  passed: boolean;
+  autoSubmitted: boolean;
+  submittedAt: string;
+  answers: AssessmentAnswerResult[];
+}
+
+export interface AssessmentAttemptItem {
+  pipelineId: string;
+  title: string;
+  description: string;
+  durationMinutes: number;
+  passingScorePercent: number;
+  startedAt: string;
+  expiresAt: string;
+  questions: AssessmentQuestionPublic[];
+  result: AssessmentResultItem | null;
+}
+
+export interface PipelineAssessmentQuestion {
+  questionId: string;
+  type: AssessmentQuestionType;
+  prompt: string;
+  points: number;
+  options?: string[];
+}
+
+export interface HiringPipelineItem {
+  id: string;
+  recruiterUserId: string;
+  candidateUserId: string;
+  candidateName: string;
+  candidatePublicId?: string;
+  candidateIsVerifiedByAdmin: boolean;
+  recruiterName: string;
+  recruiterPublicId?: string;
+  companyName: string;
+  roleTitle: string;
+  track: HiringTrack;
+  status: HiringPipelineStatus;
+  assessmentId?: string;
+  assessmentTitle?: string;
+  assessmentDurationMinutes?: number;
+  proposedSlots: AssessmentSlotItem[];
+  selectedSlot: SelectedAssessmentSlot | null;
+  assessmentResult: AssessmentResultItem | null;
+  assessmentQuestions: PipelineAssessmentQuestion[];
+  recruiterConfirmedAt: string | null;
+  candidateConfirmedAt: string | null;
+  outcomeReason: string;
+  interviewDetails: InterviewDetailsItem;
+  interviewStartedAt: string | null;
+  interviewCompletedAt: string | null;
+  updatedAt: string;
+}
+
+export interface CareerFunnelData {
+  invitesReceived: number;
+  assessmentsTaken: number;
+  averageAssessmentScorePercent: number;
+  interviewsAttended: number;
+  offersReceived: number;
+  hired: number;
+  rejected: number;
+  noShows: number;
+}
+
+export interface HiringFunnelData {
+  invitationsSent: number;
+  assessmentsTaken: number;
+  interviewsConducted: number;
+  offersOrHired: number;
+  rejections: number;
+  candidateNoShows: number;
+}
+
+export interface HiringPipelineAuditItem {
+  id: string;
+  candidateName: string;
+  candidatePublicId?: string;
+  recruiterName: string;
+  recruiterPublicId?: string;
+  companyName: string;
+  roleTitle: string;
+  track: HiringTrack;
+  status: HiringPipelineStatus;
+  assessmentTitle?: string;
+  scoreEarned: number | null;
+  maxScore: number | null;
+  recruiterConfirmedAt: string | null;
+  candidateConfirmedAt: string | null;
+  updatedAt: string;
+}
 
 export type AccountStatus = 'active' | 'suspended' | 'pending_approval';
 
@@ -88,7 +284,9 @@ export interface CandidateProfileData {
   id: string;
   userId?: string;
   fullName: string;
+  publicId?: string;
   isVerifiedByAdmin?: boolean;
+  isPublished?: boolean;
   avatarUrl?: string;
   headline: string;
   bio: string;
@@ -114,12 +312,14 @@ export interface ShortlistedCandidateItem {
   candidateUserId: string;
   candidateId: string;
   fullName: string;
+  publicId?: string;
   headline: string;
   skills: string[];
   isVerifiedByAdmin: boolean;
   note: string;
   savedAt: string;
   hasInvited: boolean;
+  activePipelineStatus?: HiringPipelineStatus;
 }
 
 export interface RecruiterDashboardData {
@@ -130,6 +330,7 @@ export interface RecruiterProfileData {
   id: string;
   userId: string;
   fullName: string;
+  publicId?: string;
   isVerifiedByAdmin?: boolean;
   avatarUrl: string;
   companyLogoUrl: string;
@@ -144,6 +345,7 @@ export interface RecruiterProfileData {
 export interface RecruiterPublicProfile {
   userId: string;
   fullName: string;
+  publicId?: string;
   companyName: string;
   companyLogoUrl?: string;
   companyWebsite?: string;
@@ -158,6 +360,7 @@ export interface AdminProfileItem {
   userId: string;
   email: string;
   fullName: string;
+  publicId?: string;
   avatarUrl: string;
   jobTitle: string;
   bio: string;
@@ -167,6 +370,7 @@ export interface AdminRosterItem {
   userId: string;
   email: string;
   fullName: string;
+  publicId?: string;
   avatarUrl: string;
   jobTitle: string;
   status: AccountStatus;

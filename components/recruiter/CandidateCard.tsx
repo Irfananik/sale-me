@@ -8,17 +8,23 @@ import {
   MapPin,
   Briefcase,
   MessageSquarePlus,
-  Send,
 } from 'lucide-react';
-import { CandidateProfileData } from '@/types';
+import type {
+  AssessmentBuilderItem,
+  CandidateProfileData,
+  HiringPipelineStatus,
+} from '@/types';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 import ExternalLinkBadge from '@/components/shared/ExternalLinkBadge';
 import EducationHistoryCard from '@/components/candidate/EducationHistoryCard';
+import PublicIdTag from '@/components/ui/PublicIdTag';
+import InviteCandidateModal from '@/components/recruiter/InviteCandidateModal';
 
 interface CandidateCardProps {
   candidate: CandidateProfileData;
-  onInviteClick: (candidate: CandidateProfileData) => void;
   viewerRole: 'recruiter' | null;
+  assessments: AssessmentBuilderItem[];
+  activePipelineStatus?: HiringPipelineStatus;
   isSaved: boolean;
   isSavePending: boolean;
   onToggleSave: (candidateUserId: string) => void;
@@ -26,8 +32,9 @@ interface CandidateCardProps {
 
 export default function CandidateCard({
   candidate,
-  onInviteClick,
   viewerRole,
+  assessments,
+  activePipelineStatus,
   isSaved,
   isSavePending,
   onToggleSave,
@@ -77,7 +84,7 @@ export default function CandidateCard({
             <div>
               <div className="flex items-center gap-1.5">
                 <Link
-                  href={`/recruiter/candidates/${candidate.id}`}
+                  href={`/candidates/${candidate.id}`}
                   className="text-base font-bold text-slate-900 hover:text-indigo-600"
                 >
                   {candidate.fullName}
@@ -86,6 +93,7 @@ export default function CandidateCard({
                   <VerifiedBadge role="candidate" variant="icon" />
                 )}
               </div>
+              <PublicIdTag publicId={candidate.publicId} />
               <p className="text-sm font-medium text-slate-600">{candidate.headline}</p>
             </div>
 
@@ -204,7 +212,7 @@ export default function CandidateCard({
                     />
                   )}
                   <Link
-                    href={`/recruiter/candidates/${candidate.id}`}
+                    href={`/candidates/${candidate.id}`}
                     className="text-[11px] font-semibold text-indigo-700 hover:underline"
                   >
                     View full showcase
@@ -217,20 +225,24 @@ export default function CandidateCard({
           {/* Action Footer */}
           <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
             <Link
-              href={`/recruiter/candidates/${candidate.id}`}
+              href={`/candidates/${candidate.id}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" />
               View &amp; Comment
             </Link>
-            <button
-              type="button"
-              onClick={() => onInviteClick(candidate)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
-            >
-              <Send className="h-3.5 w-3.5" />
-              Invite to Interview
-            </button>
+            {viewerRole === 'recruiter' && candidate.userId && (
+              <InviteCandidateModal
+                candidate={{
+                  userId: candidate.userId,
+                  fullName: candidate.fullName,
+                  publicId: candidate.publicId,
+                  isVerifiedByAdmin: candidate.isVerifiedByAdmin === true,
+                }}
+                assessments={assessments}
+                activePipelineStatus={activePipelineStatus}
+              />
+            )}
           </div>
         </div>
       </div>

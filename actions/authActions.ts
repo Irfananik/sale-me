@@ -5,6 +5,7 @@ import { ObjectId, type Document as MongoDocument } from 'mongodb';
 import type { UserRole } from '@/types';
 import { adminEmails, auth, client } from '@/lib/auth';
 import { isPersonalEmailAddress } from '@/lib/emailDomains';
+import { generateRolePublicId } from '@/lib/publicId';
 
 type LoginUserStatus =
   | { status: 'eligible'; role: UserRole }
@@ -16,6 +17,7 @@ interface AuthDatabaseUser extends MongoDocument {
   role?: string;
   status?: string;
   profileSetupPending?: boolean;
+  deletedAt?: Date | null;
 }
 
 function isUserRole(role: unknown): role is UserRole {
@@ -41,6 +43,12 @@ export async function checkLoginUserStatus(
     return {
       status: 'suspended',
       message: 'Your account has been suspended. Please contact platform administration.',
+    };
+  }
+  if (existingUser?.deletedAt != null) {
+    return {
+      status: 'suspended',
+      message: 'This account has been deactivated.',
     };
   }
 
@@ -150,6 +158,7 @@ export async function completePasswordlessRegistration(input: {
               ? 'pending_approval'
               : 'active',
           profileSetupPending: false,
+          publicId: await generateRolePublicId(input.role),
         },
       }
     );

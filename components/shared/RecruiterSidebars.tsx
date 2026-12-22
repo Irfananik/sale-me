@@ -19,6 +19,7 @@ import { RecruiterRightSidebarStats } from '@/actions/recruiterActions';
 import { authClient } from '@/lib/auth-client';
 import type { RecruiterProfileData } from '@/types';
 import type { RecruiterLeftSidebarCounts } from '@/actions/recruiterActions';
+import PublicIdTag from '@/components/ui/PublicIdTag';
 
 const STICKY_SIDEBAR_CLASSES =
   'space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:self-start lg:pr-1';
@@ -135,6 +136,7 @@ export function RecruiterLeftSidebar({
           )}
           <div className="min-w-0">
             <h2 className="truncate text-sm font-bold text-slate-900">{displayName}</h2>
+            <PublicIdTag publicId={recruiterProfile?.publicId} />
             <p className="truncate text-xs text-slate-600">{jobTitle}</p>
             <span className="mt-1 inline-flex max-w-full items-center gap-1 truncate rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
               {recruiterProfile?.companyLogoUrl && (

@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Edit3,
-  MessageSquare,
+  Eye,
   CalendarCheck,
   MapPin,
   CheckCircle2,
@@ -16,11 +17,12 @@ import {
 } from 'lucide-react';
 import { CandidateProfileData } from '@/types';
 import { CandidateRightSidebarStats } from '@/actions/candidateActions';
+import PublicIdTag from '@/components/ui/PublicIdTag';
 
 interface CandidateLeftSidebarProps {
   candidate?: CandidateProfileData | null;
   feedbackBadgeCount?: number;
-  invitationsBadgeCount?: number;
+  hiringPipelineBadgeCount?: number;
   supportBadgeCount?: number;
 }
 
@@ -44,10 +46,18 @@ function getInitials(name: string): string {
 export function CandidateLeftSidebar({
   candidate,
   feedbackBadgeCount = 0,
-  invitationsBadgeCount = 0,
+  hiringPipelineBadgeCount = 0,
   supportBadgeCount = 0,
 }: CandidateLeftSidebarProps) {
   const pathname = usePathname();
+  const [hash, setHash] = useState('');
+
+  useEffect(() => {
+    const updateHash = () => setHash(window.location.hash);
+    updateHash();
+    window.addEventListener('hashchange', updateHash);
+    return () => window.removeEventListener('hashchange', updateHash);
+  }, []);
 
   const displayName = candidate?.fullName || 'Candidate Profile';
   const displayHeadline = candidate?.headline || 'Full-Stack Developer';
@@ -75,15 +85,15 @@ export function CandidateLeftSidebar({
     { href: '/candidate/profile', label: 'Edit Profile & Skills', icon: Edit3, badgeCount: 0 },
     {
       href: '/candidate/insights',
-      label: 'Profile Insights',
-      icon: MessageSquare,
+      label: 'Profile Insight',
+      icon: Eye,
       badgeCount: feedbackBadgeCount,
     },
     {
-      href: '/candidate/invitations',
-      label: 'Invitations',
+      href: '/candidate#hiring-pipelines',
+      label: 'Hiring Pipeline',
       icon: CalendarCheck,
-      badgeCount: invitationsBadgeCount,
+      badgeCount: hiringPipelineBadgeCount,
     },
     {
       href: '/candidate/support',
@@ -112,6 +122,7 @@ export function CandidateLeftSidebar({
 
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-bold text-slate-900">{displayName}</h2>
+            <PublicIdTag publicId={candidate?.publicId} />
             <p className="truncate text-xs text-slate-600">{displayHeadline}</p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <span
@@ -148,7 +159,11 @@ export function CandidateLeftSidebar({
         <nav className="mt-3 flex flex-col space-y-1.5 text-sm">
           {links.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname === item.href;
+            const [itemPath, itemHash] = item.href.split('#');
+            const isActive = itemHash
+              ? pathname === itemPath && hash === `#${itemHash}`
+              : pathname === item.href &&
+                !(pathname === '/candidate' && hash === '#hiring-pipelines');
             return (
               <Link
                 key={item.href}
@@ -178,8 +193,8 @@ export function CandidateLeftSidebar({
 export function CandidateRightSidebar({ stats }: CandidateRightSidebarProps) {
   const score = stats?.completenessScore ?? 0;
   const missingFields = stats?.missingFields ?? [];
-  const pendingInvites = stats?.pendingInvitesCount ?? 0;
-  const acceptedInvites = stats?.acceptedInvitesCount ?? 0;
+  const actionablePipelines = stats?.actionablePipelineCount ?? 0;
+  const activePipelines = stats?.activePipelineCount ?? 0;
   const topSkills = stats?.topMarketSkills ?? [];
 
   return (
@@ -245,11 +260,11 @@ export function CandidateRightSidebar({ stats }: CandidateRightSidebarProps) {
         )}
       </div>
 
-      {/* 2. Live Invitation Pipeline */}
+      {/* 2. Live Hiring Pipeline */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-slate-500 uppercase">
           <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-          <span>Invitation Pipeline</span>
+          <span>Hiring Pipeline</span>
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-2.5">
@@ -258,9 +273,9 @@ export function CandidateRightSidebar({ stats }: CandidateRightSidebarProps) {
             className="rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-center transition hover:bg-amber-50"
           >
             <p className="text-lg font-extrabold text-amber-700">
-              {pendingInvites}
+              {actionablePipelines}
             </p>
-            <p className="text-[11px] font-medium text-amber-800">Pending</p>
+            <p className="text-[11px] font-medium text-amber-800">Action needed</p>
           </Link>
 
           <Link
@@ -268,9 +283,9 @@ export function CandidateRightSidebar({ stats }: CandidateRightSidebarProps) {
             className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3 text-center transition hover:bg-emerald-50"
           >
             <p className="text-lg font-extrabold text-emerald-700">
-              {acceptedInvites}
+              {activePipelines}
             </p>
-            <p className="text-[11px] font-medium text-emerald-800">Accepted</p>
+            <p className="text-[11px] font-medium text-emerald-800">Active</p>
           </Link>
         </div>
       </div>

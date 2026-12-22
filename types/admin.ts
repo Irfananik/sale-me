@@ -11,6 +11,7 @@ import type {
 export interface ManagedUserRow {
   id: string;
   name: string;
+  publicId?: string;
   email: string;
   avatarUrl: string;
   role: UserRole;

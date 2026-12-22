@@ -9,6 +9,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { getRecruiterCommunications } from '@/actions/recruiterActions';
+import { getMyHiringPipelines } from '@/actions/pipelineActions';
+import { getRecruiterAssessments } from '@/actions/assessmentActions';
+import HiringPipelineManager from '@/components/recruiter/HiringPipelineManager';
 import type {
   RecruiterFeedbackThread,
   RecruiterInterviewThread,
@@ -23,7 +26,11 @@ type PipelineEntry =
 async function RecruiterPipelineContent() {
   await connection();
   await requireRoleSession(['recruiter'], { allowPendingRecruiter: false });
-  const communications = await getRecruiterCommunications();
+  const [communications, hiringPipelines, assessments] = await Promise.all([
+    getRecruiterCommunications(),
+    getMyHiringPipelines(),
+    getRecruiterAssessments(),
+  ]);
   if (!communications) {
     redirect('/login');
   }
@@ -68,6 +75,7 @@ async function RecruiterPipelineContent() {
 
   return (
     <section className="space-y-5">
+      <HiringPipelineManager pipelines={hiringPipelines} assessments={assessments} />
       <header className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <h1 className="text-lg font-bold text-slate-900">Active Pipeline</h1>
         <p className="mt-1 text-xs text-slate-500">

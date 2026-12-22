@@ -10,14 +10,20 @@ import {
   UserCircle2,
   Menu,
   X,
+  Settings2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { signOut, useSession } from '@/lib/auth-client';
+import PublicIdTag from '@/components/ui/PublicIdTag';
+import NotificationBell from '@/components/layout/NotificationBell';
+import { useThemeLocale } from '@/components/shared/ThemeLocaleProvider';
+import type { PreferredLocale, PreferredTheme } from '@/types';
 
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { data: session, isPending } = useSession();
+  const { t, setLocale, setTheme } = useThemeLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -29,20 +35,32 @@ export default function Navbar() {
         image?: string | null;
         role?: string;
         companyName?: string;
+        publicId?: string;
+        preferredTheme?: PreferredTheme;
+        preferredLocale?: PreferredLocale;
       }
     | undefined;
+
+  useEffect(() => {
+    if (user?.preferredTheme === 'light' || user?.preferredTheme === 'dark' || user?.preferredTheme === 'system') {
+      setTheme(user.preferredTheme);
+    }
+    if (user?.preferredLocale === 'en' || user?.preferredLocale === 'ja') {
+      setLocale(user.preferredLocale);
+    }
+  }, [setLocale, setTheme, user?.preferredLocale, user?.preferredTheme]);
 
   const role = (session?.user as { role?: string } | undefined)?.role;
   const navItems = isPending
     ? []
     : !session?.user
-      ? [{ href: '/', label: 'Talent Hub', icon: Briefcase }]
+      ? [{ href: '/', label: t('nav.talentHub'), icon: Briefcase }]
       : role === 'candidate'
-        ? [{ href: '/candidate', label: 'My Profile', icon: UserCheck }]
+        ? [{ href: '/candidate', label: t('nav.myProfile'), icon: UserCheck }]
         : role === 'recruiter'
-          ? [{ href: '/', label: 'Talent Hub', icon: Briefcase }]
+          ? [{ href: '/', label: t('nav.talentHub'), icon: Briefcase }]
           : role === 'admin'
-            ? [{ href: '/admin', label: 'Admin', icon: ShieldCheck }]
+            ? [{ href: '/admin', label: t('nav.admin'), icon: ShieldCheck }]
             : [];
 
   const handleSignOut = async () => {
@@ -111,6 +129,7 @@ export default function Navbar() {
           {!isPending &&
             (user ? (
               <>
+                <NotificationBell />
                 <Link
                   href={user.role === 'candidate' ? '/candidate/profile' : '/'}
                   className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
@@ -126,17 +145,27 @@ export default function Navbar() {
                   ) : (
                     <UserCircle2 className="h-4 w-4 text-indigo-600" />
                   )}
-                  <span className="max-w-[120px] truncate">{user.name}</span>
+                  <span className="flex min-w-0 flex-col items-start">
+                    <span className="max-w-[120px] truncate">{user.name}</span>
+                    <PublicIdTag publicId={user.publicId} />
+                  </span>
                   <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-indigo-700">
                     {user.role || 'member'}
                   </span>
+                </Link>
+                <Link
+                  href="/settings"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+                >
+                  <Settings2 className="h-4 w-4" />
+                  {t('nav.settings')}
                 </Link>
                 <button
                   type="button"
                   onClick={() => void handleSignOut()}
                   className="rounded-lg px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-orange-50 hover:text-violet-700"
                 >
-                  Log out
+                  {t('nav.logOut')}
                 </button>
               </>
             ) : (
@@ -149,7 +178,7 @@ export default function Navbar() {
                       : 'text-slate-700 hover:bg-orange-50 hover:text-violet-700'
                   }`}
                 >
-                  Sign In
+                  {t('nav.signIn')}
                 </Link>
                 <Link
                   href="/register"
@@ -159,7 +188,7 @@ export default function Navbar() {
                       : 'bg-gradient-to-r from-orange-500 via-pink-500 to-violet-600 hover:brightness-110'
                   }`}
                 >
-                  Get Started
+                  {t('nav.getStarted')}
                 </Link>
               </>
             ))}
@@ -184,14 +213,16 @@ export default function Navbar() {
               <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-3 pb-3">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{user.name}</p>
+                  <PublicIdTag publicId={user.publicId} />
                   <p className="text-xs capitalize text-violet-700">{user.role}</p>
                 </div>
+                <NotificationBell />
                 <button
                   type="button"
                   onClick={() => void handleSignOut()}
                   className="rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-orange-50 hover:text-violet-700"
                 >
-                  Log out
+                  {t('nav.logOut')}
                 </button>
               </div>
             )}
@@ -215,6 +246,16 @@ export default function Navbar() {
                 </Link>
               );
             })}
+            {user && (
+              <Link
+                href="/settings"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <Settings2 className="h-4 w-4" />
+                {t('nav.settings')}
+              </Link>
+            )}
             {!user && !isPending && (
               <div className="mt-2 flex gap-2 border-t border-slate-100 pt-3">
                 <Link
@@ -226,7 +267,7 @@ export default function Navbar() {
                       : 'border-slate-300 text-slate-700 hover:border-pink-200 hover:bg-orange-50 hover:text-violet-700'
                   }`}
                 >
-                  Sign In
+                  {t('nav.signIn')}
                 </Link>
                 <Link
                   href="/register"
@@ -237,7 +278,7 @@ export default function Navbar() {
                       : 'bg-gradient-to-r from-orange-500 via-pink-500 to-violet-600 hover:brightness-110'
                   }`}
                 >
-                  Get Started
+                  {t('nav.getStarted')}
                 </Link>
               </div>
             )}

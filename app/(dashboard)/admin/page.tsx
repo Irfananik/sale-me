@@ -1,12 +1,22 @@
 import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { getAdminDashboardData } from '@/actions/adminActions';
+import { getHiringPipelineAudit } from '@/actions/pipelineActions';
 import AdminDashboardClient from '@/components/admin/AdminDashboardClient';
+import HiringPipelineAuditTable from '@/components/admin/HiringPipelineAuditTable';
 
 async function LiveAdminConsole() {
   await connection();
-  const data = await getAdminDashboardData();
-  return <AdminDashboardClient initialData={data} />;
+  const [data, pipelineAudit] = await Promise.all([
+    getAdminDashboardData(),
+    getHiringPipelineAudit(),
+  ]);
+  return (
+    <>
+      <AdminDashboardClient initialData={data} />
+      <HiringPipelineAuditTable items={pipelineAudit} />
+    </>
+  );
 }
 
 function AdminConsoleSkeleton() {

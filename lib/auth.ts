@@ -6,6 +6,7 @@ import { CandidateProfile } from '@/models/CandidateProfile';
 import { connectDB } from '@/lib/db';
 import { sendOtpEmail } from '@/lib/mailer';
 import { isPersonalEmailAddress } from '@/lib/emailDomains';
+import { generateRolePublicId } from '@/lib/publicId';
 
 const mongoUri = process.env.MONGODB_URI;
 export const adminEmails = (process.env.ADMIN_EMAILS || '')
@@ -17,6 +18,7 @@ interface AuthDatabaseUser extends MongoDocument {
   email: string;
   role?: string;
   status?: string;
+  publicId?: string;
 }
 
 if (!mongoUri) {
@@ -64,6 +66,28 @@ export const auth = betterAuth({
         defaultValue: false,
         input: false,
       },
+      publicId: {
+        type: 'string',
+        required: false,
+        input: false,
+      },
+      preferredTheme: {
+        type: 'string',
+        required: false,
+        defaultValue: 'system',
+        input: false,
+      },
+      preferredLocale: {
+        type: 'string',
+        required: false,
+        defaultValue: 'en',
+        input: false,
+      },
+      deletedAt: {
+        type: 'date',
+        required: false,
+        input: false,
+      },
     },
   },
   databaseHooks: {
@@ -71,14 +95,16 @@ export const auth = betterAuth({
       create: {
         before: async (user) => {
           const isAllowlistedAdmin = adminEmails.includes(user.email.toLowerCase());
+          const role = isAllowlistedAdmin
+            ? 'admin'
+            : user.role === 'recruiter'
+              ? 'recruiter'
+              : 'candidate';
           return {
             data: {
               ...user,
-              role: isAllowlistedAdmin
-                ? 'admin'
-                : user.role === 'recruiter'
-                  ? 'recruiter'
-                  : 'candidate',
+              role,
+              publicId: await generateRolePublicId(role),
               status: isAllowlistedAdmin
                 ? 'active'
                 : user.role === 'recruiter' && isPersonalEmailAddress(user.email)
@@ -140,7 +166,15 @@ export const auth = betterAuth({
 
           await userCollection.updateOne(
             { _id: user._id },
-            { $set: { role: 'admin', status: 'active' } }
+            {
+              $set: {
+                role: 'admin',
+                status: 'active',
+                publicId: user.publicId?.startsWith('SMA-')
+                  ? user.publicId
+                  : await generateRolePublicId('admin'),
+              },
+            }
           );
         },
       },

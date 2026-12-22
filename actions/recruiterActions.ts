@@ -10,8 +10,12 @@ import { connectDB } from '@/lib/db';
 import { CandidateProfile } from '@/models/CandidateProfile';
 import { FeedbackNote } from '@/models/FeedbackNote';
 import { InterviewInvite } from '@/models/InterviewInvite';
+import { HiringPipeline } from '@/models/HiringPipeline';
 import { RecruiterProfile } from '@/models/RecruiterProfile';
+import { ensureUserPublicId } from '@/lib/publicId';
+import { createNotification } from '@/lib/notifications';
 import { formatLatestEducation } from '@/lib/profileSummary';
+import { ACTIVE_PIPELINE_STATUSES } from '@/lib/pipelineStatus';
 import { validateDataUrlImage } from '@/lib/validateDataUrlImage';
 import type {
   CandidateProfileData,
@@ -20,6 +24,7 @@ import type {
   RecruiterCommunications,
   ShortlistedCandidateItem,
   RecruiterProfileData,
+  HiringPipelineStatus,
 } from '@/types';
 
 export interface CandidateFilterParams {
@@ -88,6 +93,7 @@ interface RawWorkHistory {
 interface RawCandidateDoc {
   _id: { toString(): string };
   userId?: string;
+  publicId?: string;
   fullName?: string;
   avatarUrl?: string;
   headline?: string;
@@ -118,6 +124,7 @@ interface RawCandidateDoc {
 interface CandidateUserDocument extends MongoDocument {
   _id: { toString(): string };
   id?: string;
+  deletedAt?: Date | null;
 }
 
 interface RawFeedbackDoc {
@@ -202,6 +209,7 @@ interface RawRecruiterVerification {
 
 interface RawCandidateSummary {
   _id: { toString(): string };
+  userId?: string;
   fullName?: string;
   avatarUrl?: string;
   headline?: string;
@@ -267,6 +275,7 @@ function mapCandidateDoc(doc: RawCandidateDoc): CandidateProfileData {
     id: doc._id.toString(),
     userId: doc.userId,
     fullName: doc.fullName || 'Unnamed Candidate',
+    publicId: doc.publicId,
     isVerifiedByAdmin: doc.isVerifiedByAdmin === true,
     avatarUrl: doc.avatarUrl || '',
     headline: doc.headline || 'Software Developer',
@@ -326,7 +335,7 @@ async function getActiveCandidateUserIds(): Promise<Set<string>> {
   const accounts = await database
     .collection<CandidateUserDocument>('user')
     .find(
-      { role: 'candidate', status: { $ne: 'suspended' } },
+      { role: 'candidate', status: { $ne: 'suspended' }, deletedAt: null },
       { projection: { _id: 1, id: 1 } }
     )
     .toArray();
@@ -340,6 +349,17 @@ async function getActiveCandidateUserIds(): Promise<Set<string>> {
     }
   }
   return candidateUserIds;
+}
+
+async function attachCandidatePublicIds(
+  docs: RawCandidateDoc[]
+): Promise<CandidateProfileData[]> {
+  return Promise.all(
+    docs.map(async (doc) => {
+      const publicId = doc.userId ? await ensureUserPublicId(doc.userId) : null;
+      return mapCandidateDoc({ ...doc, publicId: publicId || undefined });
+    })
+  );
 }
 
 function getStoredShortlistIds(profile: RawRecruiterProfile): string[] {
@@ -421,7 +441,7 @@ export async function getFilteredCandidates(
     .sort({ updatedAt: -1, createdAt: -1 })
     .lean<RawCandidateDoc[]>();
 
-  return docs.map(mapCandidateDoc);
+  return attachCandidatePublicIds(docs);
 }
 
 export async function getCandidateById(candidateId: string, incrementView = false) {
@@ -452,7 +472,10 @@ export async function getCandidateById(candidateId: string, incrementView = fals
     InterviewInvite.find({ candidateId })
       .sort({ updatedAt: -1, createdAt: -1 })
       .lean<RawInviteDoc[]>(),
-    CandidateProfile.countDocuments(),
+    CandidateProfile.countDocuments({
+      userId: { $in: Array.from(candidateUserIds) },
+      isPublished: { $ne: false },
+    }),
   ]);
   const recruiterIds = [
     ...new Set([
@@ -472,8 +495,15 @@ export async function getCandidateById(candidateId: string, incrementView = fals
     ])
   );
 
+  const candidatePublicId = doc.userId
+    ? await ensureUserPublicId(doc.userId)
+    : null;
+
   return {
-    candidate: mapCandidateDoc(doc),
+    candidate: mapCandidateDoc({
+      ...doc,
+      publicId: candidatePublicId || undefined,
+    }),
     totalCandidates,
     feedback: feedback.map((note) => ({
       id: note._id.toString(),
@@ -519,6 +549,18 @@ export async function submitRecruiterFeedback(input: {
 
     if (!input.comment.trim()) {
       return { success: false, error: 'Feedback comment cannot be empty.' };
+    }
+    const candidateProfile = await CandidateProfile.findById(input.candidateId)
+      .select('userId isPublished')
+      .lean<{ userId?: string; isPublished?: boolean } | null>();
+    const activeCandidateUserIds = await getActiveCandidateUserIds();
+    if (
+      !candidateProfile ||
+      candidateProfile.isPublished === false ||
+      !candidateProfile.userId ||
+      !activeCandidateUserIds.has(candidateProfile.userId)
+    ) {
+      return { success: false, error: 'Candidate is unavailable.' };
     }
 
     const recruiterName = session.user.name;
@@ -572,6 +614,18 @@ export async function sendInterviewInvite(input: {
     if (!input.jobRole.trim() || !input.message.trim()) {
       return { success: false, error: 'Job role and message are required.' };
     }
+    const candidateProfile = await CandidateProfile.findById(input.candidateId)
+      .select('userId isPublished')
+      .lean<{ userId?: string; isPublished?: boolean } | null>();
+    const activeCandidateUserIds = await getActiveCandidateUserIds();
+    if (
+      !candidateProfile ||
+      candidateProfile.isPublished === false ||
+      !candidateProfile.userId ||
+      !activeCandidateUserIds.has(candidateProfile.userId)
+    ) {
+      return { success: false, error: 'Candidate is unavailable.' };
+    }
 
     const recruiterName = session.user.name;
     const sessionCompanyName = (
@@ -580,7 +634,7 @@ export async function sendInterviewInvite(input: {
     const companyName =
       sessionCompanyName || input.companyName.trim() || 'Hiring Partner';
 
-    await InterviewInvite.create({
+    const invite = await InterviewInvite.create({
       candidateId: input.candidateId,
       recruiterId: session.user.id,
       recruiterName,
@@ -592,9 +646,22 @@ export async function sendInterviewInvite(input: {
       isReadByRecruiter: true,
     });
 
-    await CandidateProfile.findByIdAndUpdate(input.candidateId, {
-      $inc: { invitationsCount: 1 },
-    });
+    const candidate = await CandidateProfile.findByIdAndUpdate(
+      input.candidateId,
+      { $inc: { invitationsCount: 1 } },
+      { returnDocument: 'after' }
+    ).select('userId');
+    if (candidate?.userId) {
+      await createNotification({
+        recipientUserId: candidate.userId,
+        type: 'invite_received',
+        title: 'New Interview Invitation',
+        message: `${companyName} invited you to discuss ${input.jobRole.trim()}.`,
+        actorCompanyName: companyName,
+        linkUrl: '/candidate/invitations',
+        dedupeKey: `invite_received:${invite._id.toString()}`,
+      });
+    }
 
     revalidatePath('/', 'layout');
     revalidatePath('/');
@@ -615,6 +682,10 @@ export async function sendInterviewInvite(input: {
 export async function getRecruiterRightSidebarStats(): Promise<RecruiterRightSidebarStats> {
   await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
   await connectDB();
+  const visibleCandidateFilter = {
+    userId: { $in: Array.from(await getActiveCandidateUserIds()) },
+    isPublished: { $ne: false },
+  };
 
   const [
     totalCandidates,
@@ -623,11 +694,12 @@ export async function getRecruiterRightSidebarStats(): Promise<RecruiterRightSid
     totalInvitesSent,
     skillAgg,
   ] = await Promise.all([
-    CandidateProfile.countDocuments(),
-    CandidateProfile.countDocuments({ availability: 'actively_looking' }),
-    CandidateProfile.countDocuments({ isFreshGraduate: true }),
+    CandidateProfile.countDocuments(visibleCandidateFilter),
+    CandidateProfile.countDocuments({ ...visibleCandidateFilter, availability: 'actively_looking' }),
+    CandidateProfile.countDocuments({ ...visibleCandidateFilter, isFreshGraduate: true }),
     InterviewInvite.countDocuments(),
     CandidateProfile.aggregate<{ _id: string; count: number }>([
+      { $match: visibleCandidateFilter },
       { $unwind: '$skills' },
       { $group: { _id: '$skills', count: { $sum: 1 } } },
       { $sort: { count: -1 } },
@@ -645,7 +717,7 @@ export async function getRecruiterRightSidebarStats(): Promise<RecruiterRightSid
 }
 
 export async function getActiveRecruiterProfile(): Promise<RecruiterProfileData | null> {
-  const { session } = await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
+  const { session, user } = await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
 
   await connectDB();
   const sessionUser = session.user as { companyName?: string };
@@ -663,7 +735,9 @@ export async function getActiveRecruiterProfile(): Promise<RecruiterProfileData 
     { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
   ).lean<RawRecruiterProfile>();
 
-  return profile ? serializeRecruiterProfile(profile) : null;
+  return profile
+    ? { ...serializeRecruiterProfile(profile), publicId: user.publicId }
+    : null;
 }
 
 export async function getRecruiterShortlistedCandidateUserIds(): Promise<string[]> {
@@ -697,22 +771,37 @@ export async function getRecruiterShortlistedCandidates(): Promise<ShortlistedCa
   const candidates = await findShortlistedCandidateDocs(profile);
   if (candidates.length === 0) return [];
 
-  const candidateIds = candidates.map((candidate) => candidate._id.toString());
-  const activeInvites = await InterviewInvite.find({
-    recruiterId: session.user.id,
-    candidateId: { $in: candidateIds },
-    status: { $in: ['pending', 'accepted'] },
+  const candidateUserIds = candidates
+    .map((candidate) => candidate.userId)
+    .filter((id): id is string => Boolean(id));
+  const activePipelines = await HiringPipeline.find({
+    recruiterUserId: session.user.id,
+    candidateUserId: { $in: candidateUserIds },
+    status: { $in: ACTIVE_PIPELINE_STATUSES },
   })
-    .select('candidateId')
-    .lean<Array<{ candidateId: { toString(): string } }>>();
-  const invitedCandidateIds = new Set(
-    activeInvites.map((invite) => invite.candidateId.toString())
+    .select('candidateUserId status updatedAt')
+    .sort({ updatedAt: -1 })
+    .lean<Array<{ candidateUserId: string; status: HiringPipelineStatus }>>();
+  const pipelineStatusByCandidate = new Map<string, HiringPipelineStatus>();
+  for (const pipeline of activePipelines) {
+    if (!pipelineStatusByCandidate.has(pipeline.candidateUserId)) {
+      pipelineStatusByCandidate.set(pipeline.candidateUserId, pipeline.status);
+    }
+  }
+  const candidatesWithIds = await Promise.all(
+    candidates.map(async (candidate) => ({
+      candidate,
+      publicId: candidate.userId
+        ? await ensureUserPublicId(candidate.userId)
+        : null,
+    }))
   );
 
   const shortlistEntries = profile.shortlistedCandidates || [];
-  const items = candidates.map((candidate) => {
+  const items = candidatesWithIds.map(({ candidate, publicId }) => {
     const candidateId = candidate._id.toString();
     const candidateUserId = candidate.userId || '';
+    const activePipelineStatus = pipelineStatusByCandidate.get(candidateUserId);
     const entry = shortlistEntries.find(
       (item) =>
         item.candidateUserId === candidateUserId ||
@@ -723,12 +812,14 @@ export async function getRecruiterShortlistedCandidates(): Promise<ShortlistedCa
       candidateUserId,
       candidateId,
       fullName: candidate.fullName || 'Candidate',
+      publicId: publicId || undefined,
       headline: candidate.headline || 'Candidate profile',
       skills: Array.isArray(candidate.skills) ? candidate.skills : [],
       isVerifiedByAdmin: candidate.isVerifiedByAdmin === true,
       note: entry?.note || '',
       savedAt: savedAt && Number.isFinite(savedAt.getTime()) ? savedAt.toISOString() : '',
-      hasInvited: invitedCandidateIds.has(candidateId),
+      hasInvited: Boolean(activePipelineStatus),
+      activePipelineStatus,
     };
   });
 
@@ -859,6 +950,10 @@ export async function updateShortlistNote(
     }
 
     await connectDB();
+    const activeCandidateUserIds = await getActiveCandidateUserIds();
+    if (!activeCandidateUserIds.has(candidateUserId)) {
+      return { ok: false, error: 'Candidate is unavailable.' };
+    }
     const candidate = await CandidateProfile.findOne({ userId: candidateUserId })
       .select('_id userId')
       .lean<RawCandidateDoc>();
@@ -1067,7 +1162,11 @@ export async function getRecruiterCommunications(): Promise<RecruiterCommunicati
       ...invitations.map((item) => item.candidateId.toString()),
     ]),
   ];
-  const candidates = await CandidateProfile.find({ _id: { $in: candidateIds } })
+  const activeCandidateUserIds = await getActiveCandidateUserIds();
+  const candidates = await CandidateProfile.find({
+    _id: { $in: candidateIds },
+    userId: { $in: Array.from(activeCandidateUserIds) },
+  })
     .select('_id fullName avatarUrl headline isVerifiedByAdmin education workHistory')
     .lean<RawCandidateSummary[]>();
   const candidateVerificationById = new Map(
@@ -1185,8 +1284,10 @@ export async function getRecruiterLeftSidebarCounts(): Promise<RecruiterLeftSide
       ...invitations.map((item) => item.candidateId.toString()),
     ]),
   ];
+  const activeCandidateUserIds = await getActiveCandidateUserIds();
   const pipelineCount = await CandidateProfile.countDocuments({
     _id: { $in: candidateIds },
+    userId: { $in: Array.from(activeCandidateUserIds) },
   });
   return { pipelineCount, feedbackRepliesCount, interviewRepliesCount };
 }

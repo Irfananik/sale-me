@@ -4,6 +4,12 @@ const dateFormatter = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
 });
 
+const interviewDateFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+
 const timeFormatter = new Intl.DateTimeFormat('en-US', {
   hour: 'numeric',
   minute: '2-digit',
@@ -32,6 +38,14 @@ export function formatProfessionalDateTime(
   if (dayDifference === 0) return `Today at ${time}`;
   if (dayDifference === 1) return `Yesterday at ${time}`;
   return `${dateFormatter.format(date)} · ${time}`;
+}
+
+export function formatInterviewDateTime(
+  isoString?: string | Date | null
+): string {
+  const date = parseDate(isoString);
+  if (!date) return 'Date unavailable';
+  return `${interviewDateFormatter.format(date)} · ${timeFormatter.format(date)}`;
 }
 
 export function formatRelativeTime(
