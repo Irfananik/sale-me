@@ -1,4 +1,4 @@
-'use client';
+"use client";
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -18,16 +18,40 @@ import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
 import RecruiterProfileButton from '@/components/candidate/RecruiterProfileButton';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
+const PREVIEW_CHAR_LIMIT = 110;
+
+export interface PipelineFeedbackMessage {
+  id: string;
+  type: string;
+  companyName: string;
+  roleTitle: string;
+  message: string;
+  createdAt: string;
+}
+
 type DeleteTarget =
   | { type: 'note'; feedbackId: string }
   | { type: 'reply'; feedbackId: string; replyId: string };
 
+interface FeedbackDisplayItem {
+  id?: string;
+  _id?: string;
+  roleTitle: string;
+  companyName: string;
+  type: string;
+  message: string;
+  createdAt: string;
+  note?: FeedbackNoteItem;
+}
+
 interface FeedbackListClientProps {
   feedback: FeedbackNoteItem[];
+  pipelineMessages?: PipelineFeedbackMessage[];
 }
 
 export default function FeedbackListClient({
   feedback,
+  pipelineMessages = [],
 }: FeedbackListClientProps) {
   const router = useRouter();
   const { data: session } = authClient.useSession();
@@ -39,6 +63,25 @@ export default function FeedbackListClient({
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [showAll, setShowAll] = useState(false);
+  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+
+  const items: FeedbackDisplayItem[] = [
+    ...pipelineMessages.map((message) => ({
+      ...message,
+      type: message.type,
+    })),
+    ...feedback.map((note) => ({
+      id: note.id,
+      roleTitle: 'Feedback note',
+      companyName: note.companyName,
+      type: 'Recruiter feedback',
+      message: note.comment,
+      createdAt: note.createdAt,
+      note,
+    })),
+  ].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  const visibleItems = showAll ? items : items.slice(0, 3);
 
   const handleDeleteNote = (feedbackId: string) => {
     setDeleteTarget({ type: 'note', feedbackId });
@@ -117,7 +160,7 @@ export default function FeedbackListClient({
     });
   };
 
-  if (feedback.length === 0) {
+  if (items.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
         <p className="text-sm font-semibold text-slate-800">No recruiter feedback notes yet.</p>
@@ -143,44 +186,73 @@ export default function FeedbackListClient({
           {notice.text}
         </div>
       )}
-      {feedback.map((note) => {
-        const isSending = isPending && pendingId === note.id;
-        return (
-          <article key={note.id} className="rounded-lg border border-slate-100 bg-slate-50 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-800">
-                <RecruiterProfileButton
-                  recruiterUserId={note.recruiterId}
-                  recruiterName={note.recruiterName}
-                  isVerifiedByAdmin={note.isVerifiedByAdmin}
-                />{' '}
-                <span className="font-normal text-indigo-600">({note.companyName})</span>
-              </span>
-              <div className="flex items-center gap-2">
-                <time
-                  dateTime={note.createdAt || undefined}
-                  title={formatProfessionalDateTime(note.createdAt)}
-                  className="text-slate-400"
-                >
-                  {formatDateTimeLabel(note.createdAt)}
-                </time>
-                {(user?.role === 'candidate' || user?.role === 'admin') && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteNote(note.id)}
-                    disabled={isPending}
-                    aria-label="Delete feedback note"
-                    title="Delete feedback note"
-                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-700">{note.comment}</p>
+      {visibleItems.map((item, idx) => {
+        const key = String(item.id || item._id || `${item.roleTitle}-${item.createdAt}-${idx}`);
+        const isLong = item.message.length > PREVIEW_CHAR_LIMIT;
+        const isExpanded = Boolean(expandedKeys[key]);
+        const note = item.note;
+        const isSending = note ? isPending && pendingId === note.id : false;
 
-            {note.replies.length > 0 && (
+        return (
+          <article key={key} className="rounded-lg border border-slate-100 bg-slate-50 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              {note ? (
+                <span className="font-semibold text-slate-800">
+                  <RecruiterProfileButton
+                    recruiterUserId={note.recruiterId}
+                    recruiterName={note.recruiterName}
+                    isVerifiedByAdmin={note.isVerifiedByAdmin}
+                  />{' '}
+                  <span className="font-normal text-indigo-600">({note.companyName})</span>
+                </span>
+              ) : (
+                <span className="font-semibold text-slate-800">
+                  {item.companyName}
+                  <span className="font-normal text-indigo-600">
+                    {' '}· {item.roleTitle}
+                  </span>
+                </span>
+              )}
+              <time
+                dateTime={item.createdAt || undefined}
+                title={formatProfessionalDateTime(item.createdAt)}
+                className="text-slate-400"
+              >
+                {formatDateTimeLabel(item.createdAt)}
+              </time>
+            </div>
+            {!note && (
+              <p className="mt-1 text-[10px] font-semibold text-indigo-600">{item.type}</p>
+            )}
+            <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
+              {isLong && !isExpanded
+                ? `${item.message.slice(0, PREVIEW_CHAR_LIMIT).trimEnd()}...`
+                : item.message}
+            </p>
+            {isLong && (
+              <button
+                type="button"
+                onClick={() => setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }))}
+                className="relative z-10 mt-1.5 inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
+              >
+                {isExpanded ? 'Collapse' : 'Expand'}
+              </button>
+            )}
+
+            {note && (user?.role === 'candidate' || user?.role === 'admin') && (
+              <button
+                type="button"
+                onClick={() => handleDeleteNote(note.id)}
+                disabled={isPending}
+                aria-label="Delete feedback note"
+                title="Delete feedback note"
+                className="ml-2 rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+
+            {note && note.replies.length > 0 && (
               <div className="mt-3 space-y-2" aria-label="Feedback conversation">
                 {note.replies.map((reply) => (
                   <div
@@ -236,34 +308,46 @@ export default function FeedbackListClient({
               </div>
             )}
 
-            <form onSubmit={(event) => handleReply(event, note.id)} className="mt-3 flex gap-2">
-              <label htmlFor={`feedback-reply-${note.id}`} className="sr-only">
-                Reply to recruiter feedback
-              </label>
-              <input
-                id={`feedback-reply-${note.id}`}
-                value={drafts[note.id] || ''}
-                onChange={(event) =>
-                  setDrafts((current) => ({
-                    ...current,
-                    [note.id]: event.target.value,
-                  }))
-                }
-                placeholder="Reply to this feedback..."
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-              />
-              <button
-                type="submit"
-                disabled={isSending || !drafts[note.id]?.trim()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isSending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                {isSending ? 'Sending...' : 'Send Reply'}
-              </button>
-            </form>
+            {note && (
+              <form onSubmit={(event) => handleReply(event, note.id)} className="mt-3 flex gap-2">
+                <label htmlFor={`feedback-reply-${note.id}`} className="sr-only">
+                  Reply to recruiter feedback
+                </label>
+                <input
+                  id={`feedback-reply-${note.id}`}
+                  value={drafts[note.id] || ''}
+                  onChange={(event) =>
+                    setDrafts((current) => ({
+                      ...current,
+                      [note.id]: event.target.value,
+                    }))
+                  }
+                  placeholder="Reply to this feedback..."
+                  className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={isSending || !drafts[note.id]?.trim()}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isSending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {isSending ? 'Sending...' : 'Send Reply'}
+                </button>
+              </form>
+            )}
           </article>
         );
       })}
+      {items.length > 3 && (
+        <button
+          type="button"
+          onClick={() => setShowAll((current) => !current)}
+          aria-expanded={showAll}
+          className="text-xs font-semibold text-indigo-600 hover:underline"
+        >
+          {showAll ? 'Show less' : `Show all (${items.length})`}
+        </button>
+      )}
       <ConfirmActionModal
         isOpen={deleteTarget !== null}
         title={deleteTarget?.type === 'note' ? 'Delete feedback note?' : 'Delete reply?'}

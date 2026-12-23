@@ -572,21 +572,29 @@ export async function getCandidateDashboardData(): Promise<CandidateDashboardDat
     recruiterProfiles.map((profile) => [profile.userId, profile.companyLogoUrl || ''])
   );
   const profileVisitFilter = { candidateUserId: candidate.userId || '' };
-  const [totalProfileVisits, rawProfileVisits] = await Promise.all([
+  const [totalProfileVisits, rawProfileViewsByCompany] = await Promise.all([
     ProfileVisit.countDocuments(profileVisitFilter),
-    ProfileVisit.find(profileVisitFilter)
-      .sort({ visitedAt: -1 })
-      .limit(5)
-      .lean<Array<{
-        _id: { toString(): string };
-        companyName: string;
-        visitedAt: Date;
-      }>>(),
+    ProfileVisit.aggregate<{
+      _id: string;
+      visitCount: number;
+      latestVisitAt: Date;
+    }>([
+      { $match: profileVisitFilter },
+      {
+        $group: {
+          _id: '$companyName',
+          visitCount: { $sum: 1 },
+          latestVisitAt: { $max: '$visitedAt' },
+        },
+      },
+      { $sort: { latestVisitAt: -1, _id: 1 } },
+    ]),
   ]);
-  const recentProfileViews: ProfileVisitItem[] = rawProfileVisits.map((visit) => ({
-    id: visit._id.toString(),
-    companyName: visit.companyName,
-    visitedAt: new Date(visit.visitedAt).toISOString(),
+  const recentProfileViews: ProfileVisitItem[] = rawProfileViewsByCompany.map((visit) => ({
+    id: visit._id,
+    companyName: visit._id,
+    visitedAt: new Date(visit.latestVisitAt).toISOString(),
+    visitCount: visit.visitCount,
   }));
 
   const feedback: FeedbackNoteItem[] = rawFeedback.map((note) => ({

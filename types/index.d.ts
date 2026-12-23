@@ -25,6 +25,7 @@ export interface ProfileVisitItem {
   id: string;
   companyName: string;
   visitedAt: string;
+  visitCount: number;
 }
 
 export type HiringTrack = 'assessment_first' | 'direct_interview';

@@ -7,6 +7,7 @@ import { getCandidateDashboardData } from '@/actions/candidateActions';
 import { getMyHiringPipelines } from '@/actions/pipelineActions';
 import CandidatePipelineList from '@/components/candidate/CandidatePipelineList';
 import CommunicationReadTracker from '@/components/shared/CommunicationReadTracker';
+import ScrollableCardList from '@/components/ui/ScrollableCardList';
 import { formatRelativeTime } from '@/lib/formatDateTime';
 
 async function LiveCandidateInvitations() {
@@ -46,24 +47,26 @@ async function LiveCandidateInvitations() {
           <summary className="cursor-pointer text-sm font-semibold text-slate-800">
             Legacy invitations (read-only) · {data.invitations.length}
           </summary>
-          <ul className="mt-3 divide-y divide-slate-100">
-            {data.invitations.map((invitation) => (
-              <li key={invitation.id} className="py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-slate-900">
-                    {invitation.jobRole} · {invitation.companyName}
-                  </p>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-600">
-                    {invitation.status}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-600">{invitation.message}</p>
-                <time className="mt-1 block text-[11px] text-slate-400">
-                  {formatRelativeTime(invitation.createdAt)}
-                </time>
-              </li>
-            ))}
-          </ul>
+          <ScrollableCardList itemsCount={data.invitations.length}>
+            <ul className="mt-3 divide-y divide-slate-100">
+              {data.invitations.map((invitation) => (
+                <li key={invitation.id} className="py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-900">
+                      {invitation.jobRole} · {invitation.companyName}
+                    </p>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-600">
+                      {invitation.status}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">{invitation.message}</p>
+                  <time className="mt-1 block text-[11px] text-slate-400">
+                    {formatRelativeTime(invitation.createdAt)}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          </ScrollableCardList>
         </details>
       )}
     </section>

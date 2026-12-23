@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { Building2, BriefcaseBusiness, CheckCircle2, Clock3, MessageSquareText } from 'lucide-react';
 import {
   getActiveRecruiterProfile,
+  getRecruiterCommunications,
   getRecruiterShortlistedCandidates,
   getRecruiterOverviewStats,
 } from '@/actions/recruiterActions';
@@ -17,6 +18,7 @@ import PublicIdTag from '@/components/ui/PublicIdTag';
 import LocalizedText from '@/components/shared/LocalizedText';
 import RecruiterHiringChart from '@/components/charts/RecruiterHiringChart';
 import HiringPipelineManager from '@/components/recruiter/HiringPipelineManager';
+import FeedbackListClient from '@/components/candidate/FeedbackListClient';
 
 function getInitials(name: string): string {
   return name
@@ -36,17 +38,39 @@ async function RecruiterOverviewContent({
 }) {
   await connection();
   const { notice } = await searchParams;
-  const [hiringPipelines, assessments, profile, stats, hiringFunnel] = await Promise.all([
+  const [hiringPipelines, assessments, profile, stats, hiringFunnel, communications] = await Promise.all([
     getMyHiringPipelines(),
     getRecruiterAssessments(),
     getActiveRecruiterProfile(),
     getRecruiterOverviewStats(),
     getHiringFunnelData(),
+    getRecruiterCommunications(),
   ]);
   const shortlistedCandidates = await getRecruiterShortlistedCandidates();
-  if (!profile || !stats) {
+  if (!profile || !stats || !communications) {
     redirect('/login');
   }
+
+  const pipelineMessages = hiringPipelines
+    .flatMap((pipeline) => [
+      {
+        id: `${pipeline.id}-interview-message`,
+        type: 'Interview update',
+        companyName: pipeline.companyName,
+        roleTitle: pipeline.roleTitle,
+        message: pipeline.interviewDetails.formalMessage,
+        createdAt: pipeline.interviewDetails.sharedAt || pipeline.updatedAt,
+      },
+      {
+        id: `${pipeline.id}-outcome-reason`,
+        type: 'Hiring outcome',
+        companyName: pipeline.companyName,
+        roleTitle: pipeline.roleTitle,
+        message: pipeline.outcomeReason,
+        createdAt: pipeline.updatedAt,
+      },
+    ])
+    .filter((message) => message.message.trim().length > 0);
 
   const metrics = [
     {
@@ -194,6 +218,16 @@ async function RecruiterOverviewContent({
           </article>
         ))}
       </div>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <h2 className="text-sm font-bold text-slate-900">Recruiter Feedback &amp; Pipeline Updates</h2>
+        <div className="mt-3">
+          <FeedbackListClient
+            feedback={communications.feedback}
+            pipelineMessages={pipelineMessages}
+          />
+        </div>
+      </section>
 
       <RecruiterHiringChart data={hiringFunnel} />
       <HiringPipelineManager pipelines={hiringPipelines} assessments={assessments} />

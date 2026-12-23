@@ -5,6 +5,7 @@ import { useState, useTransition } from 'react';
 import { ArrowDown, ArrowUp, Loader2, Plus, Trash2 } from 'lucide-react';
 import { createAssessment } from '@/actions/assessmentActions';
 import type { AssessmentBuilderItem, AssessmentQuestionDraft, AssessmentQuestionType } from '@/types';
+import ScrollableCardList from '@/components/ui/ScrollableCardList';
 
 function newQuestion(type: AssessmentQuestionType = 'mcq'): AssessmentQuestionDraft {
   return {
@@ -184,17 +185,22 @@ export default function AssessmentBuilder({
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <h2 className="text-sm font-bold text-slate-900">Saved Assessments</h2>
         {savedAssessments.length ? (
-          <div className="mt-3 divide-y divide-slate-100">
-            {savedAssessments.map((assessment) => (
-              <div key={assessment.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-800">{assessment.title}</p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">{assessment.questions.length} questions · {assessment.durationMinutes} minutes · {assessment.passingScorePercent}% to pass</p>
+          <ScrollableCardList
+            itemsCount={savedAssessments.length}
+            maxHeightClass="max-h-[180px]"
+          >
+            <div className="mt-3 divide-y divide-slate-100">
+              {savedAssessments.map((assessment) => (
+                <div key={assessment.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-800">{assessment.title}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">{assessment.questions.length} questions · {assessment.durationMinutes} minutes · {assessment.passingScorePercent}% to pass</p>
+                  </div>
+                  <span className="text-[10px] text-slate-400">{new Date(assessment.createdAt).toLocaleDateString()}</span>
                 </div>
-                <span className="text-[10px] text-slate-400">{new Date(assessment.createdAt).toLocaleDateString()}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </ScrollableCardList>
         ) : <p className="mt-3 text-xs text-slate-500">Your reusable assessments will appear here.</p>}
       </section>
     </div>

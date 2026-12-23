@@ -4,28 +4,27 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import {
   ArrowLeft,
-  MessageSquareText,
   Sparkles,
   PencilLine,
 } from 'lucide-react';
 import { getCandidateDashboardData } from '@/actions/candidateActions';
-import { getCareerFunnelData } from '@/actions/pipelineActions';
+import { getCareerFunnelData, getMyHiringPipelines } from '@/actions/pipelineActions';
 import CandidateProfileInsight from '@/components/candidate/CandidateProfileInsight';
-import FeedbackListClient from '@/components/candidate/FeedbackListClient';
 import CommunicationReadTracker from '@/components/shared/CommunicationReadTracker';
 
 async function LiveCandidateInsights() {
   await connection();
 
-  const [data, careerFunnel] = await Promise.all([
+  const [data, careerFunnel, pipelines] = await Promise.all([
     getCandidateDashboardData(),
     getCareerFunnelData(),
+    getMyHiringPipelines(),
   ]);
   if (!data) {
     redirect('/login');
   }
 
-  const { candidate, feedback } = data;
+  const { candidate } = data;
 
   return (
         <section className="space-y-5">
@@ -54,6 +53,8 @@ async function LiveCandidateInsights() {
             careerFunnel={careerFunnel}
             recentProfileViews={data.recentProfileViews}
             totalProfileVisits={data.totalProfileVisits}
+            feedback={data.feedback}
+            pipelines={pipelines}
           />
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -109,16 +110,6 @@ async function LiveCandidateInsights() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <MessageSquareText className="h-4 w-4 text-emerald-600" />
-              <span>Recruiter Feedback Notes ({feedback.length})</span>
-            </div>
-
-            <div className="mt-3">
-              <FeedbackListClient feedback={feedback} />
-            </div>
-          </div>
         </section>
   );
 }

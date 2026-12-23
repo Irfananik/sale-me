@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Fragment, useState, useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import {
   CalendarDays,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   Loader2,
   MapPin,
   Send,
+  X,
 } from 'lucide-react';
 import {
   candidateConfirmHire,
@@ -21,6 +22,7 @@ import {
 import type { HiringPipelineItem } from '@/types';
 import { formatInterviewDateTime, formatProfessionalDateTime } from '@/lib/formatDateTime';
 import PublicIdTag from '@/components/ui/PublicIdTag';
+import { downloadInterviewCalendar } from '@/lib/downloadInterviewCalendar';
 
 const statusStyles: Record<string, string> = {
   invited: 'bg-amber-50 text-amber-700',
@@ -48,6 +50,9 @@ const statusLabels: Record<string, string> = {
   no_show: 'No-show',
 };
 
+type PipelineFilter = 'all' | 'active' | 'history';
+const terminalStatuses = new Set(['hired', 'rejected', 'no_show']);
+
 function getSafeMeetingUrl(value: string): string {
   try {
     const url = new URL(value);
@@ -55,49 +60,6 @@ function getSafeMeetingUrl(value: string): string {
   } catch {
     return '';
   }
-}
-
-function escapeIcsText(value: string): string {
-  return value
-    .replaceAll('\\', '\\\\')
-    .replaceAll(';', '\\;')
-    .replaceAll(',', '\\,')
-    .replace(/\r?\n/g, '\\n');
-}
-
-function downloadInterviewCalendar(pipeline: HiringPipelineItem): void {
-  if (!pipeline.selectedSlot) return;
-  const startAt = new Date(pipeline.selectedSlot.startAt).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const endAt = new Date(pipeline.selectedSlot.endAt).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const meetingUrl = getSafeMeetingUrl(pipeline.interviewDetails.meetingUrl);
-  const details = pipeline.interviewDetails;
-  const description = [
-    details.formalMessage,
-    meetingUrl ? `Join: ${meetingUrl}` : '',
-  ].filter(Boolean).join('\n\n');
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Sale-Me//Interview//EN',
-    'BEGIN:VEVENT',
-    `UID:${pipeline.id}@sale-me`,
-    `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')}`,
-    `DTSTART:${startAt}`,
-    `DTEND:${endAt}`,
-    `SUMMARY:${escapeIcsText(`${pipeline.companyName} - ${pipeline.roleTitle}`)}`,
-    `LOCATION:${escapeIcsText(details.locationOrPlatform || (meetingUrl ? 'Online interview' : ''))}`,
-    `DESCRIPTION:${escapeIcsText(description)}`,
-    ...(meetingUrl ? [`URL:${meetingUrl}`] : []),
-    'END:VEVENT',
-    'END:VCALENDAR',
-  ];
-  const blob = new Blob([`${lines.join('\r\n')}\r\n`], { type: 'text/calendar;charset=utf-8' });
-  const downloadUrl = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = downloadUrl;
-  link.download = `${pipeline.roleTitle.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'interview'}.ics`;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
 }
 
 export default function CandidatePipelineList({
@@ -109,6 +71,9 @@ export default function CandidatePipelineList({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState('');
   const [selectedSlots, setSelectedSlots] = useState<Record<string, string>>({});
+  const [statusFilter, setStatusFilter] = useState<PipelineFilter>('all');
+  const [showAll, setShowAll] = useState(false);
+  const [selectedPipelineId, setSelectedPipelineId] = useState<string | null>(null);
 
   function confirmSlot(pipelineId: string) {
     const slotId = selectedSlots[pipelineId];
@@ -152,10 +117,17 @@ export default function CandidatePipelineList({
     });
   }
 
-  const terminalStatuses = new Set(['hired', 'rejected', 'no_show']);
   const activePipelines = pipelines.filter((pipeline) => !terminalStatuses.has(pipeline.status));
   const pastPipelines = pipelines.filter((pipeline) => terminalStatuses.has(pipeline.status));
   const orderedPipelines = [...activePipelines, ...pastPipelines];
+  const filteredPipelines = orderedPipelines.filter((pipeline) =>
+    statusFilter === 'all' ||
+    (statusFilter === 'active'
+      ? !terminalStatuses.has(pipeline.status)
+      : terminalStatuses.has(pipeline.status))
+  );
+  const visiblePipelines = showAll ? filteredPipelines : filteredPipelines.slice(0, 3);
+  const selectedPipeline = pipelines.find((pipeline) => pipeline.id === selectedPipelineId);
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -166,28 +138,92 @@ export default function CandidatePipelineList({
         </div>
         <Send className="h-4 w-4 text-indigo-600" />
       </div>
+      <div className="mt-3 flex flex-wrap gap-2" aria-label="Filter hiring pipelines">
+        {(['all', 'active', 'history'] as const).map((filter) => (
+          <button
+            key={filter}
+            type="button"
+            aria-pressed={statusFilter === filter}
+            onClick={() => {
+              setStatusFilter(filter);
+              setShowAll(false);
+            }}
+            className={`rounded-full px-3 py-1 text-[11px] font-semibold capitalize ${
+              statusFilter === filter
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            {filter === 'all' ? 'All' : filter === 'active' ? 'Active' : 'History'}
+          </button>
+        ))}
+      </div>
       {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
       {pipelines.length === 0 ? (
         <p className="mt-4 text-xs text-slate-500">New hiring invitations will appear here.</p>
+      ) : filteredPipelines.length === 0 ? (
+        <p className="mt-4 text-xs text-slate-500">No {statusFilter} pipeline items.</p>
       ) : (
-        <div className="mt-4 space-y-3">
-          {orderedPipelines.map((pipeline, index) => {
+        <>
+          <div className="mt-3 divide-y divide-slate-100">
+            {visiblePipelines.map((pipeline) => {
             const choosingInterviewSlot = pipeline.status === 'interview_slots_proposed';
             const canChooseSlot = pipeline.status === 'invited' || choosingInterviewSlot;
             const availableSlots = pipeline.proposedSlots.filter((slot) => !slot.isBooked);
             const safeMeetingUrl = getSafeMeetingUrl(pipeline.interviewDetails.meetingUrl);
             return (
-              <Fragment key={pipeline.id}>
-              {index === 0 && activePipelines.length > 0 && (
-                <h3 className="pt-2 text-xs font-bold uppercase tracking-wide text-slate-500">
-                  Active opportunities
-                </h3>
-              )}
-              {index === activePipelines.length && pastPipelines.length > 0 && (
-                <h3 className="pt-3 text-xs font-bold uppercase tracking-wide text-slate-500">
-                  Completed / past outcomes
-                </h3>
-              )}
+              <div key={pipeline.id} className="py-2 first:pt-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPipelineId(pipeline.id)}
+                  aria-label={`View ${pipeline.roleTitle} at ${pipeline.companyName}`}
+                  className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left hover:bg-slate-50"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-bold text-slate-900">
+                      {pipeline.companyName} · {pipeline.roleTitle}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[11px] text-slate-500">
+                      {pipeline.selectedSlot
+                        ? formatProfessionalDateTime(pipeline.selectedSlot.startAt)
+                        : formatProfessionalDateTime(pipeline.updatedAt)}
+                    </span>
+                  </span>
+                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${statusStyles[pipeline.status] || 'bg-slate-100 text-slate-700'}`}>
+                    {statusLabels[pipeline.status] || pipeline.status}
+                  </span>
+                </button>
+                {selectedPipelineId === pipeline.id && selectedPipeline && (
+                  <div
+                    className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/50 p-4"
+                    role="presentation"
+                    onClick={() => setSelectedPipelineId(null)}
+                  >
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby={`pipeline-title-${pipeline.id}`}
+                      className="mx-auto my-6 max-w-2xl"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-between rounded-t-2xl border border-slate-200 bg-white p-4">
+                        <h3 id={`pipeline-title-${pipeline.id}`} className="text-sm font-bold text-slate-900">
+                          {pipeline.companyName} · {pipeline.roleTitle}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPipelineId(null)}
+                          aria-label="Close hiring pipeline details"
+                          className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                      {error && (
+                        <p role="alert" className="border-x border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700">
+                          {error}
+                        </p>
+                      )}
               <article className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -397,10 +433,24 @@ export default function CandidatePipelineList({
                   <p className="mt-2 text-xs text-slate-600">{pipeline.outcomeReason}</p>
                 )}
               </article>
-              </Fragment>
+                    </div>
+                  </div>
+                )}
+              </div>
             );
-          })}
-        </div>
+            })}
+          </div>
+        {filteredPipelines.length > 3 && (
+          <button
+            type="button"
+            onClick={() => setShowAll((current) => !current)}
+            aria-expanded={showAll}
+            className="mt-2 text-xs font-semibold text-indigo-600 hover:underline"
+          >
+            {showAll ? 'Show less' : `View all ${filteredPipelines.length}`}
+          </button>
+        )}
+        </>
       )}
     </section>
   );

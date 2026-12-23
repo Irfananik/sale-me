@@ -19,6 +19,7 @@ import type { ShortlistedCandidateItem } from '@/types';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 import PublicIdTag from '@/components/ui/PublicIdTag';
 import Link from 'next/link';
+import ScrollableCardList from '@/components/ui/ScrollableCardList';
 
 interface ShortlistedCandidatesCardProps {
   candidates: ShortlistedCandidateItem[];
@@ -183,8 +184,9 @@ export default function ShortlistedCandidatesCard({
       )}
 
       {filteredCandidates.length > 0 ? (
-        <div className="mt-3 divide-y divide-slate-100">
-          {filteredCandidates.map((candidate) => (
+        <ScrollableCardList itemsCount={filteredCandidates.length}>
+          <div className="mt-3 divide-y divide-slate-100">
+            {filteredCandidates.map((candidate) => (
             <article key={candidate.candidateUserId} className="py-4 first:pt-1">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
@@ -283,8 +285,9 @@ export default function ShortlistedCandidatesCard({
                 </div>
               </div>
             </article>
-          ))}
-        </div>
+            ))}
+          </div>
+        </ScrollableCardList>
       ) : (
         <p className="mt-4 rounded-lg bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
           No shortlisted candidates match your filter.

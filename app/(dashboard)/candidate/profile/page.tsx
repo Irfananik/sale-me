@@ -16,7 +16,7 @@ async function LiveCandidateProfileEditor() {
   }
 
   return (
-        <section className="space-y-4 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:self-start lg:pr-2">
+        <section className="space-y-4">
           <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <div>
               <div className="flex flex-wrap items-center gap-2">

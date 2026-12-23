@@ -180,7 +180,7 @@ export default function TalentFeedClient({
       )}
 
       {/* 3-Column Layout */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-6 lg:items-stretch lg:grid-cols-12">
         {/* Left SUB CONTENT (3 columns) */}
         <div className="lg:col-span-3">
           <RecruiterLeftSidebar recruiterProfile={recruiterProfile} />
@@ -189,7 +189,7 @@ export default function TalentFeedClient({
         {/* Center CONTENT (6 columns) */}
         <section
           id="active-pipeline"
-          className="space-y-4 lg:col-span-6 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:self-start lg:pr-2"
+          className="min-w-0 space-y-4 lg:col-span-6"
         >
           <SearchAndFilter
             searchQuery={searchQuery}

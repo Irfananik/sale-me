@@ -21,7 +21,7 @@ import type { RecruiterProfileData } from '@/types';
 import type { RecruiterLeftSidebarCounts } from '@/actions/recruiterActions';
 import PublicIdTag from '@/components/ui/PublicIdTag';
 
-const STICKY_SIDEBAR_CLASSES =
+const SIDEBAR_SCROLL_CLASSES =
   'space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:self-start lg:pr-1';
 
 interface RecruiterRightSidebarProps {
@@ -52,7 +52,7 @@ export function RecruiterLeftSidebar({
 
   if (isPending) {
     return (
-      <aside className={STICKY_SIDEBAR_CLASSES}>
+      <aside className={SIDEBAR_SCROLL_CLASSES}>
         <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
       </aside>
     );
@@ -81,7 +81,7 @@ export function RecruiterLeftSidebar({
 
   if (!isRecruiter) {
     return (
-      <aside className={STICKY_SIDEBAR_CLASSES}>
+      <aside className={SIDEBAR_SCROLL_CLASSES}>
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-full bg-indigo-100 font-bold text-indigo-700">
@@ -117,7 +117,7 @@ export function RecruiterLeftSidebar({
   }
 
   return (
-    <aside className={STICKY_SIDEBAR_CLASSES}>
+    <aside className={SIDEBAR_SCROLL_CLASSES}>
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex items-center gap-3">
           {avatarUrl ? (
@@ -242,7 +242,7 @@ export function RecruiterRightSidebar({
   const topSkills = stats?.topSkills ?? [];
 
   return (
-    <aside className={STICKY_SIDEBAR_CLASSES}>
+    <aside className={SIDEBAR_SCROLL_CLASSES}>
       {/* Live Talent Pool Pulse */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <h3 className="text-xs font-bold tracking-wide text-slate-500 uppercase">

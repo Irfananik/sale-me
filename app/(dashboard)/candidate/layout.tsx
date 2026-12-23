@@ -28,7 +28,7 @@ async function CandidateShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-6 lg:items-stretch lg:grid-cols-12">
         <div className="lg:col-span-3">
           <CandidateLeftSidebar
             candidate={candidate}
@@ -36,7 +36,7 @@ async function CandidateShell({ children }: { children: ReactNode }) {
             {...leftCounts}
           />
         </div>
-        <main className="space-y-6 lg:col-span-6">{children}</main>
+        <main className="min-w-0 space-y-6 lg:col-span-6">{children}</main>
         <div className="lg:col-span-3">
           <CandidateRightSidebar stats={rightStats} />
         </div>

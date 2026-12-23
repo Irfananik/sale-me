@@ -30,7 +30,7 @@ interface CandidateRightSidebarProps {
   stats?: CandidateRightSidebarStats | null;
 }
 
-const STICKY_SIDEBAR_CLASSES =
+const SIDEBAR_SCROLL_CLASSES =
   'space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:self-start lg:pr-1';
 
 function getInitials(name: string): string {
@@ -104,7 +104,7 @@ export function CandidateLeftSidebar({
   ];
 
   return (
-    <aside className={STICKY_SIDEBAR_CLASSES}>
+    <aside className={SIDEBAR_SCROLL_CLASSES}>
       {/* Candidate Status Card */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex items-center gap-3">
@@ -198,7 +198,7 @@ export function CandidateRightSidebar({ stats }: CandidateRightSidebarProps) {
   const topSkills = stats?.topMarketSkills ?? [];
 
   return (
-    <aside className={STICKY_SIDEBAR_CLASSES}>
+    <aside className={SIDEBAR_SCROLL_CLASSES}>
       {/* 1. Live Profile Completeness Meter */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex items-center justify-between">
