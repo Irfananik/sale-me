@@ -12,6 +12,8 @@ export interface CreateNotificationInput {
   linkUrl?: string;
   actorCompanyName?: string;
   dedupeKey?: string;
+  pipelineId?: string;
+  candidateId?: string;
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -35,6 +37,8 @@ export async function createNotification(
     linkUrl: input.linkUrl || '',
     actorCompanyName: input.actorCompanyName || '',
     dedupeKey: input.dedupeKey || '',
+    ...(input.pipelineId ? { pipelineId: input.pipelineId } : {}),
+    ...(input.candidateId ? { candidateId: input.candidateId } : {}),
   };
 
   if (input.dedupeKey) {

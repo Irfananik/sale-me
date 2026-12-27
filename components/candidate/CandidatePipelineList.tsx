@@ -19,10 +19,11 @@ import {
   declinePipelineInvitation,
   selectPipelineSlot,
 } from '@/actions/pipelineActions';
-import type { HiringPipelineItem } from '@/types';
+import type { HiringPipelineItem, InterviewHistoryItem } from '@/types';
 import { formatInterviewDateTime, formatProfessionalDateTime } from '@/lib/formatDateTime';
 import PublicIdTag from '@/components/ui/PublicIdTag';
 import { downloadInterviewCalendar } from '@/lib/downloadInterviewCalendar';
+import { calculateAssessmentScore } from '@/lib/assessmentScoring';
 
 const statusStyles: Record<string, string> = {
   invited: 'bg-amber-50 text-amber-700',
@@ -31,6 +32,7 @@ const statusStyles: Record<string, string> = {
   assessment_completed: 'bg-violet-50 text-violet-700',
   interview_slots_proposed: 'bg-amber-50 text-amber-700',
   interview_scheduled: 'bg-sky-50 text-sky-700',
+  interview_completed: 'bg-indigo-50 text-indigo-700',
   offer_sent: 'bg-emerald-50 text-emerald-700',
   hired: 'bg-emerald-100 text-emerald-800',
   rejected: 'bg-rose-50 text-rose-700',
@@ -44,11 +46,50 @@ const statusLabels: Record<string, string> = {
   assessment_completed: 'Assessment completed',
   interview_slots_proposed: 'Interview times available',
   interview_scheduled: 'Interview scheduled',
+  interview_completed: 'Interview Completed',
   offer_sent: 'Offer received',
   hired: 'Hired',
   rejected: 'Rejected',
   no_show: 'No-show',
 };
+
+function getPipelineStatusLabel(pipeline: HiringPipelineItem): string {
+  const round = pipeline.currentRound ?? 1;
+  if (pipeline.status === 'interview_scheduled') return `Round ${round} Scheduled`;
+  if (pipeline.status === 'interview_completed') return `Round ${round} Completed`;
+  return statusLabels[pipeline.status] || pipeline.status;
+}
+
+function InterviewHistorySummary({ rounds }: { rounds: InterviewHistoryItem[] }) {
+  if (rounds.length === 0) return null;
+
+  return (
+    <details className="mt-3 rounded-lg border border-indigo-100 bg-white/80 px-3 py-2">
+      <summary className="cursor-pointer text-xs font-semibold text-indigo-800">
+        Completed interview rounds ({rounds.length})
+      </summary>
+      <ol className="mt-2 space-y-2">
+        {rounds.map((round) => (
+          <li
+            key={`${round.round}-${round.completedAt}`}
+            className="rounded-md bg-indigo-50/70 px-3 py-2 text-[11px] text-slate-700"
+          >
+            <p className="font-semibold text-indigo-900">Round {round.round} completed</p>
+            {round.scheduledAt && (
+              <p className="mt-0.5">
+                Scheduled {formatProfessionalDateTime(round.scheduledAt)}
+              </p>
+            )}
+            {round.platform && <p className="mt-0.5">Platform: {round.platform}</p>}
+            <p className="mt-0.5">
+              Completed {formatProfessionalDateTime(round.completedAt)}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
 
 type PipelineFilter = 'all' | 'active' | 'history';
 const terminalStatuses = new Set(['hired', 'rejected', 'no_show']);
@@ -170,7 +211,17 @@ export default function CandidatePipelineList({
             const choosingInterviewSlot = pipeline.status === 'interview_slots_proposed';
             const canChooseSlot = pipeline.status === 'invited' || choosingInterviewSlot;
             const availableSlots = pipeline.proposedSlots.filter((slot) => !slot.isBooked);
+            const assessmentResult = calculateAssessmentScore(
+              pipeline.assessmentResult,
+              pipeline.assessmentQuestions
+            );
+            const round = pipeline.currentRound ?? 1;
             const safeMeetingUrl = getSafeMeetingUrl(pipeline.interviewDetails.meetingUrl);
+            const interviewCompletedAt =
+              pipeline.interviewDetails.completedAt || pipeline.interviewCompletedAt;
+            const earlierInterviewRounds = (pipeline.interviewHistory || []).filter(
+              (completedRound) => completedRound.round < round
+            );
             return (
               <div key={pipeline.id} className="py-2 first:pt-0">
                 <button
@@ -188,9 +239,15 @@ export default function CandidatePipelineList({
                         ? formatProfessionalDateTime(pipeline.selectedSlot.startAt)
                         : formatProfessionalDateTime(pipeline.updatedAt)}
                     </span>
+                    {assessmentResult && (
+                      <span className="mt-1 inline-flex rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
+                        Score: {assessmentResult.scoreEarned} / {assessmentResult.maxScore} pts
+                        {' '}({assessmentResult.percentage}%)
+                      </span>
+                    )}
                   </span>
                   <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${statusStyles[pipeline.status] || 'bg-slate-100 text-slate-700'}`}>
-                    {statusLabels[pipeline.status] || pipeline.status}
+                    {getPipelineStatusLabel(pipeline)}
                   </span>
                 </button>
                 {selectedPipelineId === pipeline.id && selectedPipeline && (
@@ -234,7 +291,7 @@ export default function CandidatePipelineList({
                     </p>
                   </div>
                   <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${statusStyles[pipeline.status] || 'bg-slate-100 text-slate-700'}`}>
-                    {statusLabels[pipeline.status] || pipeline.status}
+                    {getPipelineStatusLabel(pipeline)}
                   </span>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -246,6 +303,77 @@ export default function CandidatePipelineList({
                     <Clock3 className="h-3.5 w-3.5" />
                     Selected: {formatProfessionalDateTime(pipeline.selectedSlot.startAt)}
                   </p>
+                )}
+
+                {assessmentResult && (
+                  <section className="mt-3 rounded-xl border border-violet-200 bg-violet-50/70 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-bold text-violet-950">Assessment Result</h4>
+                        <p className="mt-0.5 text-xs font-medium text-violet-800">
+                          {pipeline.assessmentTitle || 'Assessment'}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                          assessmentResult.gradingStatus === 'graded'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {assessmentResult.gradingStatus === 'graded'
+                          ? 'Graded'
+                          : 'Submitted · Pending Review'}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs font-semibold text-violet-950">
+                      Score: {assessmentResult.scoreEarned} / {assessmentResult.maxScore} pts
+                      {' '}({assessmentResult.percentage}%)
+                    </p>
+                    <time
+                      dateTime={assessmentResult.submittedAt}
+                      className="mt-1 block text-[11px] text-violet-700"
+                    >
+                      Submitted {formatProfessionalDateTime(assessmentResult.submittedAt)}
+                    </time>
+                    {pipeline.assessmentQuestions.length > 0 && (
+                      <details className="mt-3 rounded-lg border border-violet-100 bg-white/80 px-3 py-2">
+                        <summary className="cursor-pointer text-xs font-semibold text-violet-900">
+                          View Question Breakdown
+                        </summary>
+                        <ol className="mt-2 space-y-2">
+                          {pipeline.assessmentQuestions.map((question) => {
+                            const answer = assessmentResult.answers.find(
+                              (item) => item.questionId === question.questionId
+                            );
+                            const response =
+                              question.type === 'mcq'
+                                ? typeof answer?.selectedOptionIndex === 'number'
+                                  ? question.options?.[answer.selectedOptionIndex] ||
+                                    'Selected option unavailable'
+                                  : 'No answer'
+                                : answer?.writtenAnswer || 'No written response.';
+                            return (
+                              <li
+                                key={question.questionId}
+                                className="rounded-lg bg-violet-50/70 p-3"
+                              >
+                                <p className="text-xs font-semibold text-slate-800">
+                                  {question.prompt}
+                                </p>
+                                <p className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-600">
+                                  Answer: {response}
+                                </p>
+                                <p className="mt-1 text-[11px] font-medium text-violet-800">
+                                  Awarded {answer?.pointsAwarded ?? 0} / {question.points} points
+                                </p>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      </details>
+                    )}
+                  </section>
                 )}
 
                 {canChooseSlot && (
@@ -327,26 +455,17 @@ export default function CandidatePipelineList({
                     Resume Timed Assessment
                   </Link>
                 )}
-                {pipeline.status === 'assessment_completed' && pipeline.assessmentResult && (
-                  <div className="mt-3 rounded-lg border border-violet-100 bg-violet-50 p-3 text-xs text-violet-900">
-                    <strong>
-                      {pipeline.assessmentResult.scoreEarned}/{pipeline.assessmentResult.maxScore}
-                    </strong>
-                    {' '}({pipeline.assessmentResult.percentage}%)
-                    <span className={`ml-2 rounded-full px-2 py-0.5 font-semibold ${
-                      pipeline.assessmentResult.passed
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-rose-100 text-rose-800'
-                    }`}>
-                      {pipeline.assessmentResult.passed ? 'Passed' : 'Did Not Pass'}
-                    </span>
-                    <p className="mt-2 text-violet-800">Awaiting recruiter interview decision.</p>
-                  </div>
+                {pipeline.status === 'assessment_completed' && (
+                  <p className="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-800">
+                    Awaiting recruiter interview decision.
+                  </p>
                 )}
 
                 {pipeline.status === 'interview_scheduled' && pipeline.selectedSlot && (
                   <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4">
-                    <h4 className="text-sm font-bold text-slate-900">Interview scheduled</h4>
+                    <h4 className="text-sm font-bold text-slate-900">
+                      Round {round} interview scheduled
+                    </h4>
                     <p className="mt-1 text-xs font-semibold text-indigo-800">
                       {formatInterviewDateTime(pipeline.selectedSlot.startAt)}
                     </p>
@@ -376,7 +495,7 @@ export default function CandidatePipelineList({
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
                             >
-                              Join Interview
+                              Join Round {round} Interview
                               <ExternalLink className="h-3.5 w-3.5" />
                             </a>
                           )}
@@ -395,6 +514,24 @@ export default function CandidatePipelineList({
                         Awaiting meeting link from recruiter
                       </p>
                     )}
+                    <InterviewHistorySummary rounds={earlierInterviewRounds} />
+                  </div>
+                )}
+
+                {pipeline.status === 'interview_completed' && (
+                  <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-4">
+                    <h4 className="text-sm font-bold text-indigo-900">
+                      Round {round} completed
+                    </h4>
+                    <p className="mt-1 text-xs leading-relaxed text-indigo-800">
+                      Round {round} interview completed, waiting for interviewer decision.
+                    </p>
+                    {interviewCompletedAt && (
+                      <p className="mt-2 text-[11px] font-medium text-indigo-700">
+                        Completed {formatProfessionalDateTime(interviewCompletedAt)}
+                      </p>
+                    )}
+                    <InterviewHistorySummary rounds={earlierInterviewRounds} />
                   </div>
                 )}
 

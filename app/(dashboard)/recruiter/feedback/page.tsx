@@ -37,7 +37,10 @@ async function RecruiterFeedbackContent() {
         createdAt: pipeline.updatedAt,
       },
     ])
-    .filter((message) => message.message.trim().length > 0);
+    .filter(
+      (message) =>
+        message.type !== 'Interview update' && message.message.trim().length > 0
+    );
 
   return (
     <section className="space-y-5">

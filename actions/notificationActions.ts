@@ -14,6 +14,8 @@ interface RawNotification {
   message: string;
   linkUrl?: string;
   actorCompanyName?: string;
+  pipelineId?: string;
+  candidateId?: string;
   isRead: boolean;
   createdAt: Date;
 }
@@ -28,6 +30,8 @@ function serializeNotification(doc: RawNotification): NotificationItem {
     actorCompanyName: doc.actorCompanyName || '',
     isRead: doc.isRead,
     createdAt: new Date(doc.createdAt).toISOString(),
+    ...(doc.pipelineId ? { pipelineId: doc.pipelineId } : {}),
+    ...(doc.candidateId ? { candidateId: doc.candidateId } : {}),
   };
 }
 

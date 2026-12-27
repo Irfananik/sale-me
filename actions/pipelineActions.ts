@@ -5,13 +5,14 @@ import mongoose, { Types } from 'mongoose';
 import { revalidatePath } from 'next/cache';
 import { Assessment } from '@/models/Assessment';
 import { CandidateProfile } from '@/models/CandidateProfile';
-import { HiringPipeline } from '@/models/HiringPipeline';
+import { HiringPipeline, type IInterviewHistoryRound } from '@/models/HiringPipeline';
 import { RecruiterProfile } from '@/models/RecruiterProfile';
 import { requireRoleSession } from '@/lib/authGuard';
 import { connectDB } from '@/lib/db';
 import { createNotification } from '@/lib/notifications';
 import { ensureUserPublicId } from '@/lib/publicId';
 import { ACTIVE_PIPELINE_STATUSES } from '@/lib/pipelineStatus';
+import { calculateAssessmentScore } from '@/lib/assessmentScoring';
 import type {
   AssessmentAnswerResult,
   AssessmentResultItem,
@@ -37,6 +38,8 @@ interface PipelineSnapshot {
   track: HiringTrack;
   assessmentId: string | null;
   status: HiringPipelineStatus;
+  currentRound?: number;
+  interviewHistory?: IInterviewHistoryRound[];
   proposedSlots: Array<{
     slotId: string;
     startAt: Date;
@@ -58,11 +61,16 @@ interface PipelineSnapshot {
       selectedOptionIndex: number | null;
       writtenAnswer: string;
       pointsAwarded: number;
+      isGraded?: boolean;
     }>;
+    earnedPoints?: number | null;
+    totalPoints?: number | null;
+    score?: number | null;
     scoreEarned: number | null;
     maxScore: number | null;
     percentage: number | null;
     passed: boolean | null;
+    isGraded?: boolean;
   };
   hiringConfirmation: {
     recruiterConfirmedAt: Date | null;
@@ -74,19 +82,61 @@ interface PipelineSnapshot {
     locationOrPlatform?: string;
     formalMessage?: string;
     sharedAt?: Date | null;
+    completedAt?: Date | null;
   };
   interviewStartedAt: Date | null;
   interviewCompletedAt: Date | null;
   updatedAt: Date;
 }
 
+interface PipelineInterviewMetrics {
+  interviewCompletedAt: Date | null;
+  interviewHistory?: Array<{ round: number }>;
+}
+
 type PipelineSlotInput = { startAt: string; endAt: string };
+
+function getCurrentInterviewRound(
+  pipeline: Pick<
+    PipelineSnapshot,
+    'currentRound' | 'interviewHistory' | 'status' | 'interviewDetails'
+  >
+): number {
+  const formalMessageRound = pipeline.interviewDetails?.formalMessage?.match(
+    /\bround\s+(\d+)\b/i
+  );
+  const messageRound = formalMessageRound ? Number(formalMessageRound[1]) : 1;
+  const historyRound =
+    (pipeline.interviewHistory?.length || 0) +
+    (pipeline.status === 'interview_scheduled' ? 1 : 0);
+
+  return Math.max(
+    pipeline.currentRound || 1,
+    historyRound,
+    Number.isInteger(messageRound) ? messageRound : 1
+  );
+}
+
+function countCompletedInterviewRounds(
+  pipelines: PipelineInterviewMetrics[]
+): number {
+  return pipelines.reduce(
+    (count, pipeline) =>
+      count +
+      Math.max(
+        pipeline.interviewHistory?.length || 0,
+        pipeline.interviewCompletedAt ? 1 : 0
+      ),
+    0
+  );
+}
 
 function revalidateHiringViews(): void {
   revalidatePath('/');
   revalidatePath('/recruiter');
   revalidatePath('/recruiter/pipeline');
   revalidatePath('/candidate');
+  revalidatePath('/candidate/invitations');
   revalidatePath('/candidates/[id]', 'page');
   revalidatePath('/recruiter/candidates/[id]', 'page');
   revalidatePath('/admin');
@@ -147,34 +197,49 @@ function serializeSelectedSlot(
 }
 
 function serializeAssessmentResult(
-  attempt: PipelineSnapshot['assessmentAttempt']
+  attempt: PipelineSnapshot['assessmentAttempt'],
+  questions: PipelineAssessmentQuestion[],
+  passingScorePercent: number | undefined
 ): AssessmentResultItem | null {
-  if (
-    attempt.submittedAt === null ||
-    attempt.scoreEarned === null ||
-    attempt.maxScore === null ||
-    attempt.percentage === null ||
-    attempt.passed === null
-  ) {
-    return null;
-  }
-  const answers: AssessmentAnswerResult[] = attempt.answers.map((answer) => ({
-    questionId: answer.questionId,
-    ...(answer.selectedOptionIndex === null
-      ? {}
-      : { selectedOptionIndex: answer.selectedOptionIndex }),
-    ...(answer.writtenAnswer ? { writtenAnswer: answer.writtenAnswer } : {}),
-    pointsAwarded: answer.pointsAwarded,
-  }));
-  return {
-    scoreEarned: attempt.scoreEarned,
-    maxScore: attempt.maxScore,
-    percentage: attempt.percentage,
-    passed: attempt.passed,
+  if (!attempt.submittedAt) return null;
+  const answers: AssessmentAnswerResult[] = attempt.answers.map((answer) => {
+    return {
+      questionId: answer.questionId,
+      ...(answer.selectedOptionIndex === null
+        ? {}
+        : { selectedOptionIndex: answer.selectedOptionIndex }),
+      ...(answer.writtenAnswer ? { writtenAnswer: answer.writtenAnswer } : {}),
+      pointsAwarded: answer.pointsAwarded,
+      isGraded:
+        answer.isGraded === true ||
+        (answer.isGraded === undefined && typeof answer.pointsAwarded === 'number'),
+    };
+  });
+  const result: AssessmentResultItem = {
+    scoreEarned:
+      attempt.earnedPoints ??
+      attempt.scoreEarned ??
+      attempt.score ??
+      answers.reduce((total, answer) => total + answer.pointsAwarded, 0),
+    maxScore:
+      attempt.totalPoints ??
+      attempt.maxScore ??
+      questions.reduce((total, question) => total + question.points, 0),
+    percentage: attempt.percentage ?? 0,
+    passed: attempt.passed ?? false,
+    gradingStatus:
+      attempt.isGraded === true ||
+      (attempt.isGraded === undefined &&
+        answers.length > 0 &&
+        answers.every((answer) => answer.isGraded))
+        ? 'graded'
+        : 'pending_review',
+    ...(passingScorePercent !== undefined ? { passingScorePercent } : {}),
     autoSubmitted: attempt.autoSubmitted,
     submittedAt: new Date(attempt.submittedAt).toISOString(),
     answers,
   };
+  return calculateAssessmentScore(result, questions);
 }
 
 async function serializePipelines(
@@ -199,7 +264,7 @@ async function serializePipelines(
       .lean<Array<{ userId: string; fullName: string }>>(),
     assessmentIds.length
       ? Assessment.find({ _id: { $in: assessmentIds } })
-          .select('_id title durationMinutes questions.questionId questions.type questions.prompt questions.points questions.options')
+          .select('_id title durationMinutes passingScorePercent questions.questionId questions.type questions.prompt questions.points questions.options')
           .lean()
       : Promise.resolve([]),
     Promise.all(
@@ -224,6 +289,7 @@ async function serializePipelines(
       {
         title: assessment.title,
         durationMinutes: assessment.durationMinutes,
+        passingScorePercent: assessment.passingScorePercent,
         questions: assessment.questions.map((question): PipelineAssessmentQuestion => ({
           questionId: question.questionId,
           type: question.type,
@@ -253,12 +319,27 @@ async function serializePipelines(
       roleTitle: pipeline.roleTitle,
       track: pipeline.track,
       status: pipeline.status,
+      currentRound: getCurrentInterviewRound(pipeline),
+      interviewHistory: (pipeline.interviewHistory || []).map((round) => ({
+        round: round.round,
+        ...(round.scheduledAt
+          ? { scheduledAt: new Date(round.scheduledAt).toISOString() }
+          : {}),
+        ...(round.platform ? { platform: round.platform } : {}),
+        ...(round.meetingLink ? { meetingLink: round.meetingLink } : {}),
+        ...(round.formalMessage ? { formalMessage: round.formalMessage } : {}),
+        completedAt: new Date(round.completedAt).toISOString(),
+      })),
       ...(assessmentId ? { assessmentId } : {}),
       ...(assessment ? { assessmentTitle: assessment.title } : {}),
       ...(assessment ? { assessmentDurationMinutes: assessment.durationMinutes } : {}),
       proposedSlots: pipeline.proposedSlots.map(serializeSlot),
       selectedSlot: serializeSelectedSlot(pipeline.selectedSlot),
-      assessmentResult: serializeAssessmentResult(pipeline.assessmentAttempt),
+      assessmentResult: serializeAssessmentResult(
+        pipeline.assessmentAttempt,
+        assessment?.questions || [],
+        assessment?.passingScorePercent
+      ),
       assessmentQuestions: assessment?.questions || [],
       recruiterConfirmedAt: pipeline.hiringConfirmation.recruiterConfirmedAt
         ? new Date(pipeline.hiringConfirmation.recruiterConfirmedAt).toISOString()
@@ -273,6 +354,9 @@ async function serializePipelines(
         formalMessage: pipeline.interviewDetails?.formalMessage || '',
         sharedAt: pipeline.interviewDetails?.sharedAt
           ? new Date(pipeline.interviewDetails.sharedAt).toISOString()
+          : null,
+        completedAt: pipeline.interviewDetails?.completedAt
+          ? new Date(pipeline.interviewDetails.completedAt).toISOString()
           : null,
       } satisfies InterviewDetailsItem,
       interviewStartedAt: pipeline.interviewStartedAt
@@ -713,6 +797,7 @@ export async function advanceToInterview(
   pipelineId: string,
   payload: {
     proposedSlots: PipelineSlotInput[];
+    targetRound?: number;
     meetingUrl?: string;
     locationOrPlatform?: string;
     formalMessage?: string;
@@ -753,6 +838,73 @@ export async function advanceToInterview(
   }
   await connectDB();
   const id = new Types.ObjectId(pipelineId);
+  const completedPipeline = await HiringPipeline.findOne({
+    _id: id,
+    recruiterUserId: session.user.id,
+    status: 'interview_completed',
+  }).lean<PipelineSnapshot | null>();
+
+  if (completedPipeline) {
+    if (proposedSlots.length !== 1) {
+      throw new Error('Choose exactly one time slot for the next interview round.');
+    }
+    const expectedRound = getCurrentInterviewRound(completedPipeline) + 1;
+    const targetRound = payload.targetRound ?? expectedRound;
+    if (!Number.isInteger(targetRound) || targetRound !== expectedRound) {
+      throw new Error('Refresh the pipeline before scheduling the next interview round.');
+    }
+    const slot = proposedSlots[0];
+    const now = new Date();
+    const pipeline = await HiringPipeline.findOneAndUpdate(
+      {
+        _id: id,
+        recruiterUserId: session.user.id,
+        status: 'interview_completed',
+      },
+      {
+        $set: {
+          status: 'interview_scheduled',
+          currentRound: targetRound,
+          proposedSlots: [{ ...slot, isBooked: true }],
+          selectedSlot: {
+            slotId: slot.slotId,
+            startAt: slot.startAt,
+            endAt: slot.endAt,
+          },
+          interviewDetails: {
+            meetingUrl: normalizedMeetingUrl,
+            locationOrPlatform,
+            formalMessage,
+            sharedAt: now,
+            completedAt: null,
+          },
+          interviewStartedAt: null,
+          interviewCompletedAt: null,
+          updatedAt: now,
+        },
+      },
+      { returnDocument: 'after' }
+    ).lean<PipelineSnapshot | null>();
+    if (!pipeline) {
+      throw new Error('This interview round changed before the next round could be scheduled.');
+    }
+    await createNotification({
+      recipientUserId: pipeline.candidateUserId,
+      type: 'hiring_update',
+      title: `Round ${targetRound} Interview Scheduled`,
+      message: `You have been invited to Round ${targetRound} interview for ${pipeline.roleTitle} at ${pipeline.companyName}.`,
+      actorCompanyName: pipeline.companyName,
+      linkUrl: '/candidate/invitations',
+      dedupeKey: `interview_round_scheduled:${pipelineId}:${targetRound}`,
+    });
+    revalidateHiringViews();
+    return;
+  }
+
+  const targetRound = payload.targetRound ?? 1;
+  if (!Number.isInteger(targetRound) || targetRound !== 1) {
+    throw new Error('The first scheduled interview must be Round 1.');
+  }
   const pipeline = await HiringPipeline.findOneAndUpdate(
     {
       _id: id,
@@ -765,12 +917,16 @@ export async function advanceToInterview(
         status: 'interview_slots_proposed',
         proposedSlots,
         selectedSlot: null,
+        currentRound: targetRound,
         interviewDetails: {
           meetingUrl: normalizedMeetingUrl,
           locationOrPlatform,
           formalMessage,
           sharedAt,
+          completedAt: null,
         },
+        interviewStartedAt: null,
+        interviewCompletedAt: null,
         updatedAt: new Date(),
       },
     },
@@ -902,6 +1058,7 @@ export async function rejectHiringPipeline(
           'assessment_completed',
           'interview_slots_proposed',
           'interview_scheduled',
+          'interview_completed',
         ],
       },
     },
@@ -943,7 +1100,6 @@ export async function markPipelineNoShow(pipelineId: string): Promise<void> {
       _id: new Types.ObjectId(pipelineId),
       recruiterUserId: session.user.id,
       status: 'interview_scheduled',
-      interviewCompletedAt: null,
     },
     {
       $set: {
@@ -954,7 +1110,7 @@ export async function markPipelineNoShow(pipelineId: string): Promise<void> {
     },
     { returnDocument: 'after' }
   ).lean<PipelineSnapshot | null>();
-  if (!pipeline) throw new Error('Only an incomplete scheduled interview can be marked no-show.');
+  if (!pipeline) throw new Error('Only a scheduled interview can be marked no-show.');
   await createNotification({
     recipientUserId: pipeline.candidateUserId,
     type: 'deadline_missed',
@@ -1002,26 +1158,59 @@ export async function markPipelineInterviewConducted(pipelineId: string): Promis
   if (!Types.ObjectId.isValid(pipelineId)) throw new Error('Hiring pipeline not found.');
   await connectDB();
   const now = new Date();
+  const scheduledPipeline = await HiringPipeline.findOne({
+    _id: new Types.ObjectId(pipelineId),
+    recruiterUserId: session.user.id,
+    status: 'interview_scheduled',
+  }).lean<PipelineSnapshot | null>();
+  if (!scheduledPipeline) {
+    throw new Error('Only a scheduled interview can be marked complete.');
+  }
+  const currentRound = getCurrentInterviewRound(scheduledPipeline);
+  const completedRound: IInterviewHistoryRound = {
+    round: currentRound,
+    ...(scheduledPipeline.selectedSlot
+      ? { scheduledAt: scheduledPipeline.selectedSlot.startAt }
+      : {}),
+    ...(scheduledPipeline.interviewDetails?.locationOrPlatform
+      ? { platform: scheduledPipeline.interviewDetails.locationOrPlatform }
+      : {}),
+    ...(scheduledPipeline.interviewDetails?.meetingUrl
+      ? { meetingLink: scheduledPipeline.interviewDetails.meetingUrl }
+      : {}),
+    ...(scheduledPipeline.interviewDetails?.formalMessage
+      ? { formalMessage: scheduledPipeline.interviewDetails.formalMessage }
+      : {}),
+    completedAt: now,
+  };
   const pipeline = await HiringPipeline.findOneAndUpdate(
     {
       _id: new Types.ObjectId(pipelineId),
       recruiterUserId: session.user.id,
       status: 'interview_scheduled',
-      interviewStartedAt: { $ne: null },
-      interviewCompletedAt: null,
+      updatedAt: scheduledPipeline.updatedAt,
     },
-    { $set: { interviewCompletedAt: now, updatedAt: now } },
+    {
+      $set: {
+        status: 'interview_completed',
+        currentRound,
+        'interviewDetails.completedAt': now,
+        interviewCompletedAt: now,
+        updatedAt: now,
+      },
+      $push: { interviewHistory: completedRound },
+    },
     { returnDocument: 'after' }
   ).lean<PipelineSnapshot | null>();
-  if (!pipeline) throw new Error('Start the scheduled interview before marking it complete.');
+  if (!pipeline) throw new Error('This interview changed before it could be marked complete.');
   await createNotification({
     recipientUserId: pipeline.candidateUserId,
     type: 'hiring_update',
     title: 'Interview Completed',
-    message: `${pipeline.companyName} marked your ${pipeline.roleTitle} interview as completed.`,
+    message: `Your interview for ${pipeline.roleTitle} at ${pipeline.companyName} is completed. Waiting for interviewer decision.`,
     actorCompanyName: pipeline.companyName,
-    linkUrl: '/candidate',
-    dedupeKey: `interview_completed:${pipelineId}`,
+    linkUrl: '/candidate/invitations',
+    dedupeKey: `interview_completed_milestone:${pipelineId}`,
   });
   revalidateHiringViews();
 }
@@ -1034,17 +1223,14 @@ export async function sendPipelineOffer(pipelineId: string): Promise<void> {
   const pipeline = await HiringPipeline.findOne({
     _id: new Types.ObjectId(pipelineId),
     recruiterUserId: session.user.id,
-    status: 'interview_scheduled',
+    status: { $in: ['interview_scheduled', 'interview_completed'] },
   }).lean<PipelineSnapshot | null>();
-  if (!pipeline?.interviewCompletedAt) {
-    throw new Error('Mark the interview as completed before sending an offer.');
-  }
+  if (!pipeline) throw new Error('This interview is no longer available for an offer.');
   const updated = await HiringPipeline.findOneAndUpdate(
     {
       _id: pipeline._id,
       recruiterUserId: session.user.id,
-      status: 'interview_scheduled',
-      interviewCompletedAt: { $ne: null },
+      status: { $in: ['interview_scheduled', 'interview_completed'] },
     },
     {
       $set: {
@@ -1159,6 +1345,9 @@ export async function getMyHiringPipelines(): Promise<HiringPipelineItem[]> {
       ? { candidateUserId: session.user.id }
       : { recruiterUserId: session.user.id };
   const pipelines = await HiringPipeline.find(filter)
+    .select(
+      '_id recruiterUserId candidateUserId companyName roleTitle track assessmentId status currentRound interviewHistory proposedSlots selectedSlot assessmentAttempt hiringConfirmation interviewDetails interviewStartedAt interviewCompletedAt updatedAt'
+    )
     .sort({ updatedAt: -1 })
     .lean<PipelineSnapshot[]>();
   return serializePipelines(pipelines);
@@ -1168,11 +1357,12 @@ export async function getCareerFunnelData(): Promise<CareerFunnelData> {
   const { session } = await requireRoleSession(['candidate']);
   await connectDB();
   const pipelines = await HiringPipeline.find({ candidateUserId: session.user.id })
-    .select('status assessmentAttempt.percentage interviewCompletedAt hiringConfirmation.recruiterConfirmedAt')
+    .select('status assessmentAttempt.percentage interviewCompletedAt interviewHistory.round hiringConfirmation.recruiterConfirmedAt')
     .lean<Array<{
       status: HiringPipelineStatus;
       assessmentAttempt: { percentage: number | null };
       interviewCompletedAt: Date | null;
+      interviewHistory?: Array<{ round: number }>;
       hiringConfirmation: { recruiterConfirmedAt: Date | null };
     }>>();
   const completedAssessments = pipelines.filter(
@@ -1189,7 +1379,7 @@ export async function getCareerFunnelData(): Promise<CareerFunnelData> {
           ) / completedAssessments.length
         )
       : 0,
-    interviewsAttended: pipelines.filter((pipeline) => pipeline.interviewCompletedAt).length,
+    interviewsAttended: countCompletedInterviewRounds(pipelines),
     offersReceived: pipelines.filter(
       (pipeline) => pipeline.hiringConfirmation.recruiterConfirmedAt !== null
     ).length,
@@ -1203,11 +1393,12 @@ export async function getHiringFunnelData(): Promise<HiringFunnelData> {
   const { session } = await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
   await connectDB();
   const pipelines = await HiringPipeline.find({ recruiterUserId: session.user.id })
-    .select('status assessmentAttempt.percentage interviewCompletedAt hiringConfirmation.recruiterConfirmedAt')
+    .select('status assessmentAttempt.percentage interviewCompletedAt interviewHistory.round hiringConfirmation.recruiterConfirmedAt')
     .lean<Array<{
       status: HiringPipelineStatus;
       assessmentAttempt: { percentage: number | null };
       interviewCompletedAt: Date | null;
+      interviewHistory?: Array<{ round: number }>;
       hiringConfirmation: { recruiterConfirmedAt: Date | null };
     }>>();
   return {
@@ -1215,7 +1406,7 @@ export async function getHiringFunnelData(): Promise<HiringFunnelData> {
     assessmentsTaken: pipelines.filter(
       (pipeline) => pipeline.assessmentAttempt.percentage !== null
     ).length,
-    interviewsConducted: pipelines.filter((pipeline) => pipeline.interviewCompletedAt).length,
+    interviewsConducted: countCompletedInterviewRounds(pipelines),
     offersOrHired: pipelines.filter(
       (pipeline) => pipeline.hiringConfirmation.recruiterConfirmedAt !== null
     ).length,

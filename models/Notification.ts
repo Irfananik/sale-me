@@ -10,6 +10,8 @@ export interface INotification {
   actorCompanyName: string;
   isRead: boolean;
   dedupeKey: string;
+  pipelineId?: string;
+  candidateId?: string;
   createdAt: Date;
 }
 
@@ -34,6 +36,8 @@ const NotificationSchema = new Schema<INotification>({
   actorCompanyName: { type: String, trim: true, default: '' },
   isRead: { type: Boolean, default: false, index: true },
   dedupeKey: { type: String, trim: true, default: '' },
+  pipelineId: { type: String, trim: true },
+  candidateId: { type: String, trim: true },
   createdAt: { type: Date, default: Date.now },
 });
 

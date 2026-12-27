@@ -19,6 +19,8 @@ export interface NotificationItem {
   actorCompanyName: string;
   isRead: boolean;
   createdAt: string;
+  pipelineId?: string;
+  candidateId?: string;
 }
 
 export interface ProfileVisitItem {
@@ -36,6 +38,7 @@ export type HiringPipelineStatus =
   | 'assessment_completed'
   | 'interview_slots_proposed'
   | 'interview_scheduled'
+  | 'interview_completed'
   | 'offer_sent'
   | 'hired'
   | 'rejected'
@@ -88,6 +91,16 @@ export interface InterviewDetailsItem {
   locationOrPlatform: string;
   formalMessage: string;
   sharedAt: string | null;
+  completedAt?: string | null;
+}
+
+export interface InterviewHistoryItem {
+  round: number;
+  scheduledAt?: string | null;
+  platform?: string;
+  meetingLink?: string;
+  formalMessage?: string;
+  completedAt: string;
 }
 
 export interface AssessmentAnswerDraft {
@@ -98,6 +111,7 @@ export interface AssessmentAnswerDraft {
 
 export interface AssessmentAnswerResult extends AssessmentAnswerDraft {
   pointsAwarded: number;
+  isGraded: boolean;
 }
 
 export interface AssessmentResultItem {
@@ -105,6 +119,8 @@ export interface AssessmentResultItem {
   maxScore: number;
   percentage: number;
   passed: boolean;
+  gradingStatus: 'graded' | 'pending_review';
+  passingScorePercent?: number;
   autoSubmitted: boolean;
   submittedAt: string;
   answers: AssessmentAnswerResult[];
@@ -143,6 +159,8 @@ export interface HiringPipelineItem {
   roleTitle: string;
   track: HiringTrack;
   status: HiringPipelineStatus;
+  currentRound?: number;
+  interviewHistory?: InterviewHistoryItem[];
   assessmentId?: string;
   assessmentTitle?: string;
   assessmentDurationMinutes?: number;

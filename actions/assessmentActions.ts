@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
+import { revalidatePath } from 'next/cache';
 import { requireRoleSession } from '@/lib/authGuard';
 import { connectDB } from '@/lib/db';
 import { createNotification } from '@/lib/notifications';
@@ -30,10 +31,14 @@ interface AssessmentPipelineSnapshot {
     submittedAt: Date | null;
     autoSubmitted: boolean;
     answers: IPipelineAnswer[];
+    earnedPoints?: number | null;
+    totalPoints?: number | null;
+    score?: number | null;
     scoreEarned: number | null;
     maxScore: number | null;
     percentage: number | null;
     passed: boolean | null;
+    isGraded?: boolean;
   };
   updatedAt: Date;
 }
@@ -43,32 +48,49 @@ function trimString(value: unknown): string {
 }
 
 function serializeResult(
-  attempt: AssessmentPipelineSnapshot['assessmentAttempt']
+  attempt: AssessmentPipelineSnapshot['assessmentAttempt'],
+  passingScorePercent?: number
 ): AssessmentResultItem | null {
-  if (
-    attempt.submittedAt === null ||
-    attempt.scoreEarned === null ||
-    attempt.maxScore === null ||
-    attempt.percentage === null ||
-    attempt.passed === null
-  ) {
-    return null;
-  }
+  if (!attempt.submittedAt) return null;
+  const answers = attempt.answers.map((answer) => ({
+    questionId: answer.questionId,
+    ...(answer.selectedOptionIndex === null
+      ? {}
+      : { selectedOptionIndex: answer.selectedOptionIndex }),
+    ...(answer.writtenAnswer ? { writtenAnswer: answer.writtenAnswer } : {}),
+    pointsAwarded: answer.pointsAwarded,
+    isGraded:
+      answer.isGraded === true ||
+      (answer.isGraded === undefined && typeof answer.pointsAwarded === 'number'),
+  }));
+  const scoreEarned =
+    attempt.earnedPoints ??
+    attempt.scoreEarned ??
+    attempt.score ??
+    answers.reduce((total, answer) => total + answer.pointsAwarded, 0);
+  const maxScore = attempt.totalPoints ?? attempt.maxScore ?? 0;
+  const percentage =
+    maxScore > 0
+      ? Math.round((scoreEarned / maxScore) * 100)
+      : attempt.percentage ?? 0;
+  const isGraded =
+    attempt.isGraded === true ||
+    (attempt.isGraded === undefined &&
+      answers.length > 0 &&
+      answers.every((answer) => answer.isGraded));
   return {
-    scoreEarned: attempt.scoreEarned,
-    maxScore: attempt.maxScore,
-    percentage: attempt.percentage,
-    passed: attempt.passed,
+    scoreEarned,
+    maxScore,
+    percentage,
+    passed:
+      passingScorePercent === undefined
+        ? attempt.passed ?? false
+        : percentage >= passingScorePercent,
+    gradingStatus: isGraded ? 'graded' : 'pending_review',
+    ...(passingScorePercent !== undefined ? { passingScorePercent } : {}),
     autoSubmitted: attempt.autoSubmitted,
     submittedAt: attempt.submittedAt.toISOString(),
-    answers: attempt.answers.map((answer) => ({
-      questionId: answer.questionId,
-      ...(answer.selectedOptionIndex === null
-        ? {}
-        : { selectedOptionIndex: answer.selectedOptionIndex }),
-      ...(answer.writtenAnswer ? { writtenAnswer: answer.writtenAnswer } : {}),
-      pointsAwarded: answer.pointsAwarded,
-    })),
+    answers,
   };
 }
 
@@ -291,7 +313,10 @@ export async function startAssessmentAttempt(
   if (!pipeline || !pipeline.assessmentAttempt.startedAt || !pipeline.assessmentAttempt.expiresAt) {
     throw new Error('This assessment is not ready to start.');
   }
-  const savedResult = serializeResult(pipeline.assessmentAttempt);
+  const savedResult = serializeResult(
+    pipeline.assessmentAttempt,
+    assessment.passingScorePercent
+  );
   if (pipeline.status !== 'assessment_in_progress' && !savedResult) {
     throw new Error(
       `This assessment cannot be opened while the hiring pipeline is "${pipeline.status}".`
@@ -385,6 +410,7 @@ export async function submitAssessmentAttempt(
         selectedOptionIndex: selected ?? null,
         writtenAnswer: '',
         pointsAwarded: selected === question.correctOptionIndex ? question.points : 0,
+        isGraded: true,
       };
     }
 
@@ -408,6 +434,7 @@ export async function submitAssessmentAttempt(
       selectedOptionIndex: null,
       writtenAnswer,
       pointsAwarded,
+      isGraded: false,
     };
   });
   const scoreEarned = gradedAnswers.reduce((total, answer) => total + answer.pointsAwarded, 0);
@@ -418,6 +445,10 @@ export async function submitAssessmentAttempt(
     maxScore,
     percentage,
     passed: percentage >= assessment.passingScorePercent,
+    passingScorePercent: assessment.passingScorePercent,
+    gradingStatus: gradedAnswers.every((answer) => answer.isGraded)
+      ? 'graded'
+      : 'pending_review',
     autoSubmitted: now.getTime() >= expiresAt.getTime(),
     submittedAt: now.toISOString(),
     answers: gradedAnswers.map((answer) => ({
@@ -427,6 +458,7 @@ export async function submitAssessmentAttempt(
         : { selectedOptionIndex: answer.selectedOptionIndex }),
       ...(answer.writtenAnswer ? { writtenAnswer: answer.writtenAnswer } : {}),
       pointsAwarded: answer.pointsAwarded,
+      isGraded: answer.isGraded === true,
     })),
   };
 
@@ -444,10 +476,15 @@ export async function submitAssessmentAttempt(
         'assessmentAttempt.submittedAt': now,
         'assessmentAttempt.autoSubmitted': result.autoSubmitted,
         'assessmentAttempt.answers': gradedAnswers,
+        'assessmentAttempt.earnedPoints': scoreEarned,
+        'assessmentAttempt.totalPoints': maxScore,
+        'assessmentAttempt.score': scoreEarned,
         'assessmentAttempt.scoreEarned': scoreEarned,
         'assessmentAttempt.maxScore': maxScore,
         'assessmentAttempt.percentage': percentage,
         'assessmentAttempt.passed': result.passed,
+        'assessmentAttempt.isGraded': gradedAnswers.length > 0 &&
+          gradedAnswers.every((answer) => answer.isGraded === true),
         updatedAt: now,
       },
     },
@@ -458,7 +495,9 @@ export async function submitAssessmentAttempt(
       _id: id,
       candidateUserId: session.user.id,
     }).lean<AssessmentPipelineSnapshot | null>();
-    const savedResult = current ? serializeResult(current.assessmentAttempt) : null;
+    const savedResult = current
+      ? serializeResult(current.assessmentAttempt, assessment.passingScorePercent)
+      : null;
     if (savedResult) return savedResult;
     throw new Error('The assessment attempt changed before the submission was saved.');
   }
@@ -481,9 +520,9 @@ export async function updateAssessmentManualScore(
   pointsAwarded: number
 ): Promise<AssessmentResultItem> {
   const { session } = await requireRoleSession(['recruiter']);
-  if (!Types.ObjectId.isValid(pipelineId)) throw new Error('Assessment result not found.');
-  if (!Number.isInteger(pointsAwarded) || pointsAwarded < 0) {
-    throw new Error('Manual points must be a non-negative whole number.');
+  if (!Types.ObjectId.isValid(pipelineId)) throw new Error('Hiring pipeline not found.');
+  if (!Number.isInteger(pointsAwarded)) {
+    throw new Error('Manual points must be a whole number.');
   }
   await connectDB();
 
@@ -491,45 +530,76 @@ export async function updateAssessmentManualScore(
   const pipeline = await HiringPipeline.findOne({
     _id: id,
     recruiterUserId: session.user.id,
-    status: 'assessment_completed',
   }).lean<AssessmentPipelineSnapshot | null>();
-  if (!pipeline?.assessmentId) throw new Error('Assessment result not found.');
+  if (!pipeline) throw new Error('Hiring pipeline not found.');
+  if (!pipeline.assessmentId || !Types.ObjectId.isValid(pipeline.assessmentId)) {
+    throw new Error('This hiring pipeline has no valid assigned assessment.');
+  }
+  if (!pipeline.assessmentAttempt.submittedAt) {
+    throw new Error('The candidate has not submitted this assessment yet.');
+  }
+  if (!pipeline.assessmentAttempt.answers.some((answer) => answer.questionId === questionId)) {
+    throw new Error('The submitted assessment answer could not be found.');
+  }
   const assessment = await Assessment.findOne({
     _id: new Types.ObjectId(pipeline.assessmentId),
     recruiterUserId: session.user.id,
   }).lean();
-  if (!assessment) throw new Error('Assessment definition not found.');
+  if (!assessment) {
+    throw new Error('The assigned assessment definition could not be found.');
+  }
   const question = assessment.questions.find((item) => item.questionId === questionId);
-  if (!question || question.type !== 'short_answer' || pointsAwarded > question.points) {
+  if (!question || question.type !== 'short_answer') {
     throw new Error('Manual score must be within the points available for a written question.');
   }
+  const awardedPoints = Math.max(0, Math.min(pointsAwarded, question.points));
 
-  const answers = pipeline.assessmentAttempt.answers.map((answer) =>
-    answer.questionId === questionId ? { ...answer, pointsAwarded } : answer
-  );
+  const answers = pipeline.assessmentAttempt.answers.map((answer) => {
+    if (answer.questionId === questionId) {
+      return { ...answer, pointsAwarded: awardedPoints, isGraded: true };
+    }
+    return {
+      ...answer,
+      isGraded: answer.isGraded ?? typeof answer.pointsAwarded === 'number',
+    };
+  });
   if (!answers.some((answer) => answer.questionId === questionId)) {
     throw new Error('The candidate did not submit an answer for this question.');
   }
-  const scoreEarned = answers.reduce((total, answer) => total + answer.pointsAwarded, 0);
-  const maxScore = assessment.questions.reduce((total, item) => total + item.points, 0);
-  const percentage = maxScore === 0 ? 0 : Math.round((scoreEarned / maxScore) * 100);
+  const answersById = new Map(answers.map((answer) => [answer.questionId, answer]));
+  const earnedPoints = answers.reduce((total, answer) => total + answer.pointsAwarded, 0);
+  const totalPoints = assessment.questions.reduce((total, item) => total + item.points, 0);
+  const percentage =
+    totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
   const passed = percentage >= assessment.passingScorePercent;
+  const allQuestionsGraded = assessment.questions.every((assessmentQuestion) => {
+    const answer = answersById.get(assessmentQuestion.questionId);
+    return Boolean(
+      answer &&
+        (answer.isGraded === true ||
+          (answer.isGraded === undefined &&
+            typeof answer.pointsAwarded === 'number'))
+    );
+  });
   const now = new Date();
   const updated = await HiringPipeline.findOneAndUpdate(
     {
       _id: id,
       recruiterUserId: session.user.id,
-      status: 'assessment_completed',
       'assessmentAttempt.submittedAt': pipeline.assessmentAttempt.submittedAt,
       updatedAt: pipeline.updatedAt,
     },
     {
       $set: {
         'assessmentAttempt.answers': answers,
-        'assessmentAttempt.scoreEarned': scoreEarned,
-        'assessmentAttempt.maxScore': maxScore,
+        'assessmentAttempt.earnedPoints': earnedPoints,
+        'assessmentAttempt.totalPoints': totalPoints,
+        'assessmentAttempt.score': earnedPoints,
+        'assessmentAttempt.scoreEarned': earnedPoints,
+        'assessmentAttempt.maxScore': totalPoints,
         'assessmentAttempt.percentage': percentage,
         'assessmentAttempt.passed': passed,
+        'assessmentAttempt.isGraded': allQuestionsGraded,
         updatedAt: now,
       },
     },
@@ -537,15 +607,31 @@ export async function updateAssessmentManualScore(
   ).lean<AssessmentPipelineSnapshot | null>();
   if (!updated) throw new Error('The assessment result changed; reload and try again.');
 
-  const result = serializeResult(updated.assessmentAttempt);
+  const result = serializeResult(
+    updated.assessmentAttempt,
+    assessment.passingScorePercent
+  );
   if (!result) throw new Error('Unable to load the updated assessment result.');
-  await createNotification({
-    recipientUserId: updated.candidateUserId,
-    type: 'hiring_update',
-    title: 'Assessment Score Updated',
-    message: `Your written assessment score was reviewed. Your current result is ${percentage}%.`,
-    linkUrl: '/candidate',
-    dedupeKey: `assessment_review:${pipelineId}`,
-  });
+  try {
+    await createNotification({
+      recipientUserId: updated.candidateUserId,
+      candidateId: updated.candidateUserId,
+      pipelineId,
+      type: 'hiring_update',
+      title: 'Assessment Score Updated',
+      message: `Your written assessment score was reviewed. Your current result is ${percentage}%.`,
+      linkUrl: '/candidate/invitations',
+      dedupeKey: `assessment_review:${pipelineId}`,
+    });
+  } catch (notificationError) {
+    console.error('[assessment score notification]', {
+      pipelineId,
+      candidateId: updated.candidateUserId,
+      error: notificationError,
+    });
+  }
+  revalidatePath('/candidate');
+  revalidatePath('/candidate/invitations');
+  revalidatePath('/recruiter/pipeline');
   return result;
 }

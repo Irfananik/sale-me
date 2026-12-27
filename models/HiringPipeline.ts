@@ -13,6 +13,7 @@ export interface IPipelineAnswer {
   selectedOptionIndex: number | null;
   writtenAnswer: string;
   pointsAwarded: number;
+  isGraded?: boolean;
 }
 
 export interface IPipelineAssessmentAttempt {
@@ -21,10 +22,14 @@ export interface IPipelineAssessmentAttempt {
   submittedAt: Date | null;
   autoSubmitted: boolean;
   answers: IPipelineAnswer[];
+  earnedPoints?: number | null;
+  totalPoints?: number | null;
+  score?: number | null;
   scoreEarned: number | null;
   maxScore: number | null;
   percentage: number | null;
   passed: boolean | null;
+  isGraded?: boolean;
 }
 
 export interface ISelectedPipelineSlot {
@@ -44,6 +49,16 @@ export interface IInterviewDetails {
   locationOrPlatform: string;
   formalMessage: string;
   sharedAt: Date | null;
+  completedAt?: Date | null;
+}
+
+export interface IInterviewHistoryRound {
+  round: number;
+  scheduledAt?: Date;
+  platform?: string;
+  meetingLink?: string;
+  formalMessage?: string;
+  completedAt: Date;
 }
 
 export interface IHiringPipeline extends Document {
@@ -54,6 +69,8 @@ export interface IHiringPipeline extends Document {
   track: HiringTrack;
   assessmentId: string | null;
   status: HiringPipelineStatus;
+  currentRound?: number;
+  interviewHistory?: IInterviewHistoryRound[];
   proposedSlots: IPipelineSlot[];
   selectedSlot: ISelectedPipelineSlot | null;
   assessmentAttempt: IPipelineAssessmentAttempt;
@@ -81,6 +98,7 @@ const PipelineAnswerSchema = new Schema<IPipelineAnswer>(
     selectedOptionIndex: { type: Number, default: null },
     writtenAnswer: { type: String, default: '' },
     pointsAwarded: { type: Number, default: 0 },
+    isGraded: { type: Boolean },
   },
   { _id: false }
 );
@@ -92,10 +110,14 @@ const AssessmentAttemptSchema = new Schema<IPipelineAssessmentAttempt>(
     submittedAt: { type: Date, default: null },
     autoSubmitted: { type: Boolean, default: false },
     answers: { type: [PipelineAnswerSchema], default: [] },
+    earnedPoints: { type: Number, default: null },
+    totalPoints: { type: Number, default: null },
+    score: { type: Number, default: null },
     scoreEarned: { type: Number, default: null },
     maxScore: { type: Number, default: null },
     percentage: { type: Number, default: null },
     passed: { type: Boolean, default: null },
+    isGraded: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -129,6 +151,19 @@ const InterviewDetailsSchema = new Schema<IInterviewDetails>(
     },
     formalMessage: { type: String, trim: true, maxlength: 600, default: '' },
     sharedAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
+const InterviewHistoryRoundSchema = new Schema<IInterviewHistoryRound>(
+  {
+    round: { type: Number, required: true },
+    scheduledAt: { type: Date },
+    platform: { type: String, trim: true },
+    meetingLink: { type: String, trim: true },
+    formalMessage: { type: String, trim: true },
+    completedAt: { type: Date, required: true },
   },
   { _id: false }
 );
@@ -149,6 +184,7 @@ const HiringPipelineSchema = new Schema<IHiringPipeline>({
       'assessment_completed',
       'interview_slots_proposed',
       'interview_scheduled',
+      'interview_completed',
       'offer_sent',
       'hired',
       'rejected',
@@ -157,6 +193,8 @@ const HiringPipelineSchema = new Schema<IHiringPipeline>({
     default: 'invited',
     index: true,
   },
+  currentRound: { type: Number, default: 1 },
+  interviewHistory: { type: [InterviewHistoryRoundSchema], default: [] },
   proposedSlots: { type: [PipelineSlotSchema], default: [] },
   selectedSlot: { type: SelectedPipelineSlotSchema, default: null },
   assessmentAttempt: { type: AssessmentAttemptSchema, default: () => ({}) },
