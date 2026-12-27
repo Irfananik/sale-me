@@ -2,15 +2,42 @@ import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import { getRecruiterCommunications } from '@/actions/recruiterActions';
+import { getMyHiringPipelines } from '@/actions/pipelineActions';
 import RecruiterCommunicationList from '@/components/recruiter/RecruiterCommunicationList';
 import CommunicationReadTracker from '@/components/shared/CommunicationReadTracker';
 
 async function RecruiterFeedbackContent() {
   await connection();
-  const communications = await getRecruiterCommunications();
+  const [communications, pipelines] = await Promise.all([
+    getRecruiterCommunications(),
+    getMyHiringPipelines(),
+  ]);
   if (!communications) {
     redirect('/login');
   }
+
+  const pipelineMessages = pipelines
+    .flatMap((pipeline) => [
+      {
+        id: `${pipeline.id}-interview-message`,
+        type: 'Interview update',
+        companyName: pipeline.companyName,
+        roleTitle: pipeline.roleTitle,
+        candidateName: pipeline.candidateName,
+        message: pipeline.interviewDetails.formalMessage,
+        createdAt: pipeline.interviewDetails.sharedAt || pipeline.updatedAt,
+      },
+      {
+        id: `${pipeline.id}-outcome-reason`,
+        type: 'Hiring outcome',
+        companyName: pipeline.companyName,
+        roleTitle: pipeline.roleTitle,
+        candidateName: pipeline.candidateName,
+        message: pipeline.outcomeReason,
+        createdAt: pipeline.updatedAt,
+      },
+    ])
+    .filter((message) => message.message.trim().length > 0);
 
   return (
     <section className="space-y-5">
@@ -24,6 +51,7 @@ async function RecruiterFeedbackContent() {
       <RecruiterCommunicationList
         mode="feedback"
         threads={communications.feedback}
+        pipelineMessages={pipelineMessages}
       />
     </section>
   );

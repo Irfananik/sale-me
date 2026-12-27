@@ -18,3 +18,10 @@ export const CANDIDATE_ACTIONABLE_PIPELINE_STATUSES: readonly HiringPipelineStat
   'interview_scheduled',
   'offer_sent',
 ] as const;
+
+export const RECRUITER_ACTIONABLE_PIPELINE_STATUSES: readonly HiringPipelineStatus[] = [
+  'slot_selected',
+  'assessment_completed',
+  'interview_scheduled',
+  'offer_sent',
+] as const;

@@ -2,14 +2,14 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, Loader2, Trash2 } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronUp, Loader2, Trash2 } from 'lucide-react';
 import {
   deleteFeedbackNote,
   deleteFeedbackReply,
   replyToFeedbackNote,
 } from '@/actions/recruiterActions';
 import { authClient } from '@/lib/auth-client';
-import type { FeedbackNoteItem } from '@/types';
+import type { CommunicationSenderRole, FeedbackNoteItem } from '@/types';
 import {
   formatDateTimeLabel,
   formatProfessionalDateTime,
@@ -18,7 +18,56 @@ import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
 import RecruiterProfileButton from '@/components/candidate/RecruiterProfileButton';
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
-const PREVIEW_CHAR_LIMIT = 110;
+const MESSAGE_CHAR_LIMIT = 100;
+
+interface FeedbackMessageBodyProps {
+  itemKey: string;
+  message: string;
+  expandedMsgKeys: Record<string, boolean>;
+  onToggle: (key: string) => void;
+}
+
+export interface FeedbackThreadMessage {
+  id?: string;
+  _id?: string;
+  senderRole: CommunicationSenderRole;
+  senderName: string;
+  candidateIsVerified?: boolean;
+  text: string;
+  createdAt: string;
+  isInitial?: boolean;
+  replyId?: string;
+}
+
+export function FeedbackMessageBody({
+  itemKey,
+  message,
+  expandedMsgKeys,
+  onToggle,
+}: FeedbackMessageBodyProps) {
+  const key = itemKey;
+  const isLong = message.trim().length > MESSAGE_CHAR_LIMIT;
+  const isExpanded = Boolean(expandedMsgKeys[key]);
+
+  return (
+    <>
+      <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
+        {isLong && !isExpanded
+          ? `${message.slice(0, MESSAGE_CHAR_LIMIT).trimEnd()}...`
+          : message}
+      </p>
+      {isLong && (
+        <button
+          type="button"
+          onClick={() => onToggle(key)}
+          className="relative z-10 mt-1.5 inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
+        >
+          {isExpanded ? 'Collapse' : 'Expand'}
+        </button>
+      )}
+    </>
+  );
+}
 
 export interface PipelineFeedbackMessage {
   id: string;
@@ -64,7 +113,8 @@ export default function FeedbackListClient({
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [isPending, startTransition] = useTransition();
   const [showAll, setShowAll] = useState(false);
-  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+  const [expandedThreadKeys, setExpandedThreadKeys] = useState<Record<string, boolean>>({});
+  const [expandedMsgKeys, setExpandedMsgKeys] = useState<Record<string, boolean>>({});
 
   const items: FeedbackDisplayItem[] = [
     ...pipelineMessages.map((message) => ({
@@ -82,6 +132,10 @@ export default function FeedbackListClient({
     })),
   ].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   const visibleItems = showAll ? items : items.slice(0, 3);
+  const toggleExpandedMessage = (key: string) =>
+    setExpandedMsgKeys((previous) => ({ ...previous, [key]: !previous[key] }));
+  const toggleExpandedThread = (key: string) =>
+    setExpandedThreadKeys((previous) => ({ ...previous, [key]: !previous[key] }));
 
   const handleDeleteNote = (feedbackId: string) => {
     setDeleteTarget({ type: 'note', feedbackId });
@@ -187,11 +241,49 @@ export default function FeedbackListClient({
         </div>
       )}
       {visibleItems.map((item, idx) => {
-        const key = String(item.id || item._id || `${item.roleTitle}-${item.createdAt}-${idx}`);
-        const isLong = item.message.length > PREVIEW_CHAR_LIMIT;
-        const isExpanded = Boolean(expandedKeys[key]);
+        const key = String(item.id || item._id || `${item.type || 'msg'}-${item.createdAt}-${idx}`);
         const note = item.note;
         const isSending = note ? isPending && pendingId === note.id : false;
+        const threadMessages: FeedbackThreadMessage[] = note
+          ? [
+              {
+                id: note.id,
+                senderRole: 'recruiter',
+                senderName: note.recruiterName,
+                text: note.comment,
+                createdAt: note.createdAt,
+                isInitial: true,
+              },
+              ...note.replies.map((reply) => ({
+                id: reply.id,
+                senderRole: reply.senderRole,
+                senderName: reply.senderName,
+                ...(reply.candidateIsVerified
+                  ? { candidateIsVerified: reply.candidateIsVerified }
+                  : {}),
+                text: reply.message,
+                createdAt: reply.createdAt,
+                replyId: reply.id,
+              })),
+            ]
+          : [];
+        const thread = note
+          ? {
+              id: note.id,
+              messages: threadMessages.sort((left, right) =>
+                left.createdAt.localeCompare(right.createdAt)
+              ),
+            }
+          : null;
+        const threadKey = String(thread?.id || item.id || item._id || idx);
+        const hasMoreThanThree = thread ? thread.messages.length > 3 : false;
+        const isThreadExpanded = Boolean(expandedThreadKeys[threadKey]);
+        const indexedMessages =
+          thread?.messages.map((msg, actualIndex) => ({ msg, actualIndex })) ?? [];
+        const visibleThreadMessages =
+          hasMoreThanThree && !isThreadExpanded
+            ? indexedMessages.slice(-3)
+            : indexedMessages;
 
         return (
           <article key={key} className="rounded-lg border border-slate-100 bg-slate-50 p-3.5">
@@ -224,19 +316,103 @@ export default function FeedbackListClient({
             {!note && (
               <p className="mt-1 text-[10px] font-semibold text-indigo-600">{item.type}</p>
             )}
-            <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
-              {isLong && !isExpanded
-                ? `${item.message.slice(0, PREVIEW_CHAR_LIMIT).trimEnd()}...`
-                : item.message}
-            </p>
-            {isLong && (
-              <button
-                type="button"
-                onClick={() => setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }))}
-                className="relative z-10 mt-1.5 inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
-              >
-                {isExpanded ? 'Collapse' : 'Expand'}
-              </button>
+            {thread ? (
+              <>
+                {hasMoreThanThree && (
+                  <button
+                    type="button"
+                    onClick={() => toggleExpandedThread(threadKey)}
+                    aria-expanded={isThreadExpanded}
+                    className="mb-2 inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline"
+                  >
+                    {isThreadExpanded ? (
+                      <>
+                        Collapse
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        Expand ({thread.messages.length - 3} older messages)
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      </>
+                    )}
+                  </button>
+                )}
+                <div className="mt-3 space-y-2" aria-label="Feedback conversation">
+                  {visibleThreadMessages.map(({ msg, actualIndex }) => {
+                    const messageKey = String(
+                      msg.id || msg._id || `${threadKey}-msg-${actualIndex}`
+                    );
+                    const replyId = msg.replyId;
+
+                    return (
+                      <div
+                        key={messageKey}
+                        className={`rounded-lg p-3 text-xs ${
+                          msg.senderRole === 'recruiter'
+                            ? 'bg-indigo-50 text-indigo-900'
+                            : 'bg-white text-slate-700'
+                        }`}
+                      >
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold">
+                            {msg.senderRole === 'candidate' && msg.candidateIsVerified ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                {msg.senderName}
+                                <VerifiedBadge role="candidate" variant="icon" />
+                              </span>
+                            ) : (
+                              msg.senderName
+                            )}
+                            <span className="ml-1 font-normal capitalize">
+                              ({msg.senderRole})
+                            </span>
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <time
+                              dateTime={msg.createdAt}
+                              title={formatProfessionalDateTime(msg.createdAt)}
+                              className="text-[10px] opacity-70"
+                            >
+                              {formatDateTimeLabel(msg.createdAt)}
+                            </time>
+                            {note &&
+                              replyId &&
+                              (user?.role === 'admin' ||
+                                (user?.role === 'candidate' &&
+                                  msg.senderRole === 'candidate' &&
+                                  msg.senderName === user.name)) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteReply(note.id, replyId)}
+                                  disabled={isPending}
+                                  aria-label="Delete your reply"
+                                  title="Delete reply"
+                                  className="rounded p-1 opacity-70 hover:bg-rose-100 hover:text-rose-700 disabled:opacity-40"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                          </div>
+                        </div>
+                        <FeedbackMessageBody
+                          itemKey={messageKey}
+                          message={msg.text}
+                          expandedMsgKeys={expandedMsgKeys}
+                          onToggle={toggleExpandedMessage}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <FeedbackMessageBody
+                itemKey={key}
+                message={item.message}
+                expandedMsgKeys={expandedMsgKeys}
+                onToggle={toggleExpandedMessage}
+              />
             )}
 
             {note && (user?.role === 'candidate' || user?.role === 'admin') && (
@@ -250,62 +426,6 @@ export default function FeedbackListClient({
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
-            )}
-
-            {note && note.replies.length > 0 && (
-              <div className="mt-3 space-y-2" aria-label="Feedback conversation">
-                {note.replies.map((reply) => (
-                  <div
-                    key={reply.id}
-                    className={`rounded-lg p-3 text-xs ${
-                      reply.senderRole === 'recruiter'
-                        ? 'bg-indigo-50 text-indigo-900'
-                        : 'bg-white text-slate-700'
-                    }`}
-                  >
-                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold">
-                        {reply.senderRole === 'candidate' ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            {reply.senderName}
-                            {reply.candidateIsVerified && (
-                              <VerifiedBadge role="candidate" variant="icon" />
-                            )}
-                          </span>
-                        ) : (
-                          reply.senderName
-                        )}
-                        <span className="ml-1 font-normal capitalize">({reply.senderRole})</span>
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <time
-                          dateTime={reply.createdAt}
-                          title={formatProfessionalDateTime(reply.createdAt)}
-                          className="text-[10px] opacity-70"
-                        >
-                          {formatDateTimeLabel(reply.createdAt)}
-                        </time>
-                        {(user?.role === 'admin' ||
-                          (user?.role === 'candidate' &&
-                            reply.senderRole === 'candidate' &&
-                            reply.senderName === user.name)) && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteReply(note.id, reply.id)}
-                            disabled={isPending}
-                            aria-label="Delete your reply"
-                            title="Delete reply"
-                            className="rounded p-1 opacity-70 hover:bg-rose-100 hover:text-rose-700 disabled:opacity-40"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <p className="whitespace-pre-wrap">{reply.message}</p>
-                  </div>
-                ))}
-              </div>
             )}
 
             {note && (

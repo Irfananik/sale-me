@@ -1,9 +1,22 @@
-'use client';
+"use client";
 
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, CheckCircle2, Loader2, Send, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  Send,
+  Trash2,
+} from 'lucide-react';
+import {
+  FeedbackMessageBody,
+  type FeedbackThreadMessage,
+  type PipelineFeedbackMessage,
+} from '@/components/candidate/FeedbackListClient';
 import {
   deleteFeedbackNote,
   deleteFeedbackReply,
@@ -25,16 +38,27 @@ import type {
 import VerifiedBadge from '@/components/ui/VerifiedBadge';
 
 type Props =
-  | { mode: 'feedback'; threads: RecruiterFeedbackThread[] }
+  | {
+      mode: 'feedback';
+      threads: RecruiterFeedbackThread[];
+      pipelineMessages?: RecruiterPipelineFeedbackMessage[];
+    }
   | { mode: 'invitations'; threads: RecruiterInterviewThread[] };
+
+interface RecruiterPipelineFeedbackMessage extends PipelineFeedbackMessage {
+  candidateName: string;
+}
 
 type Entry =
   | { type: 'feedback'; thread: RecruiterFeedbackThread }
-  | { type: 'invitation'; thread: RecruiterInterviewThread };
+  | { type: 'invitation'; thread: RecruiterInterviewThread }
+  | { type: 'pipeline'; message: RecruiterPipelineFeedbackMessage };
+
+type ConversationEntry = Exclude<Entry, { type: 'pipeline' }>;
 
 type DeleteTarget =
-  | { type: 'thread'; entry: Entry }
-  | { type: 'reply'; entry: Entry; replyId: string };
+  | { type: 'thread'; entry: ConversationEntry }
+  | { type: 'reply'; entry: ConversationEntry; replyId: string };
 
 export default function RecruiterCommunicationList(props: Props) {
   const router = useRouter();
@@ -47,29 +71,56 @@ export default function RecruiterCommunicationList(props: Props) {
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [showAll, setShowAll] = useState(false);
+  const [expandedThreadKeys, setExpandedThreadKeys] = useState<Record<string, boolean>>({});
+  const [expandedMsgKeys, setExpandedMsgKeys] = useState<Record<string, boolean>>({});
 
   const entries: Entry[] =
     props.mode === 'feedback'
-      ? props.threads.map((thread) => ({ type: 'feedback', thread }))
+      ? [
+          ...(props.pipelineMessages?.map((message) => ({ type: 'pipeline' as const, message })) ?? []),
+          ...props.threads.map((thread) => ({ type: 'feedback' as const, thread })),
+        ]
       : props.threads.map((thread) => ({ type: 'invitation', thread }));
+  if (props.mode === 'feedback') {
+    entries.sort((left, right) => {
+      const leftDate = left.type === 'pipeline' ? left.message.createdAt : left.thread.createdAt || '';
+      const rightDate = right.type === 'pipeline' ? right.message.createdAt : right.thread.createdAt || '';
+      return rightDate.localeCompare(leftDate);
+    });
+  }
+  const visibleEntries =
+    props.mode === 'feedback' && !showAll ? entries.slice(0, 3) : entries;
+  const toggleExpandedMessage = (key: string) =>
+    setExpandedMsgKeys((previous) => ({ ...previous, [key]: !previous[key] }));
+  const toggleExpandedThread = (key: string) =>
+    setExpandedThreadKeys((previous) => ({ ...previous, [key]: !previous[key] }));
 
-  const canDeleteThread = (entry: Entry) =>
-    user?.role === 'admin' ||
-    (user?.role === 'recruiter' &&
-      (entry.thread.recruiterId === user.id ||
-        entry.thread.recruiterName === user.name));
+  const canDeleteThread = (entry: Entry) => {
+    if (entry.type === 'pipeline') return false;
+    return (
+      user?.role === 'admin' ||
+      (user?.role === 'recruiter' &&
+        (entry.thread.recruiterId === user.id ||
+          entry.thread.recruiterName === user.name))
+    );
+  };
 
-  const canReplyToThread = (entry: Entry) =>
-    user?.role === 'admin' ||
-    (user?.role === 'recruiter' &&
-      (entry.thread.recruiterId === user.id ||
-        (!entry.thread.recruiterId && entry.thread.recruiterName === user.name)));
+  const canReplyToThread = (entry: Entry) => {
+    if (entry.type === 'pipeline') return false;
+    return (
+      user?.role === 'admin' ||
+      (user?.role === 'recruiter' &&
+        (entry.thread.recruiterId === user.id ||
+          (!entry.thread.recruiterId && entry.thread.recruiterName === user.name)))
+    );
+  };
 
-  const handleDeleteThread = (entry: Entry) => {
+  const handleDeleteThread = (entry: ConversationEntry) => {
     setDeleteTarget({ type: 'thread', entry });
   };
 
-  const handleDeleteReply = (entry: Entry, replyId: string) => {
+  const handleDeleteReply = (entry: ConversationEntry, replyId: string) => {
     setDeleteTarget({ type: 'reply', entry, replyId });
   };
 
@@ -119,7 +170,7 @@ export default function RecruiterCommunicationList(props: Props) {
 
   const handleReply = (
     event: React.FormEvent<HTMLFormElement>,
-    entry: Entry
+    entry: ConversationEntry
   ) => {
     event.preventDefault();
     const message = (drafts[entry.thread.id] || '').trim();
@@ -186,7 +237,48 @@ export default function RecruiterCommunicationList(props: Props) {
           </p>
         </div>
       ) : (
-        entries.map((entry) => {
+        visibleEntries.map((entry, idx) => {
+          if (entry.type === 'pipeline') {
+            const { message } = entry;
+            return (
+              <article
+                key={`pipeline:${message.id}`}
+                className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+              >
+                <header className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-slate-800">
+                      {message.candidateName}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {message.companyName} · {message.roleTitle}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xs font-semibold capitalize text-slate-700">
+                      {message.type}
+                    </p>
+                    <time
+                      dateTime={message.createdAt || undefined}
+                      title={formatProfessionalDateTime(message.createdAt)}
+                      className="text-[11px] text-slate-400"
+                    >
+                      {formatDateTimeLabel(message.createdAt)}
+                    </time>
+                  </div>
+                </header>
+                <div className="mt-3 rounded-lg bg-indigo-50/70 p-3 text-xs leading-relaxed text-slate-700">
+                  <FeedbackMessageBody
+                    itemKey={`pipeline:${message.id}`}
+                    message={message.message}
+                    expandedMsgKeys={expandedMsgKeys}
+                    onToggle={toggleExpandedMessage}
+                  />
+                </div>
+              </article>
+            );
+          }
+
           const thread = entry.thread;
           const isSending = isPending && pendingId === thread.id;
           const initialMessage =
@@ -196,6 +288,39 @@ export default function RecruiterCommunicationList(props: Props) {
               ? 'Recruiter feedback'
               : `${entry.thread.jobRole} invitation`;
           const createdAt = thread.createdAt;
+          const threadMessages: FeedbackThreadMessage[] = [
+            {
+              id: thread.id,
+              senderRole: 'recruiter' as const,
+              senderName: thread.recruiterName,
+              text: initialMessage,
+              createdAt: thread.createdAt || '',
+              isInitial: true,
+            },
+            ...thread.replies.map((reply) => ({
+              id: reply.id,
+              senderRole: reply.senderRole,
+              senderName: reply.senderName,
+              ...(reply.candidateIsVerified
+                ? { candidateIsVerified: reply.candidateIsVerified }
+                : {}),
+              text: reply.message,
+              createdAt: reply.createdAt,
+              replyId: reply.id,
+            })),
+          ].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+          const threadKey = String(thread.id || idx);
+          const hasMoreThanThree =
+            entry.type === 'feedback' && threadMessages.length > 3;
+          const isThreadExpanded = Boolean(expandedThreadKeys[threadKey]);
+          const indexedMessages = threadMessages.map((msg, actualIndex) => ({
+            msg,
+            actualIndex,
+          }));
+          const visibleThreadMessages =
+            hasMoreThanThree && !isThreadExpanded
+              ? indexedMessages.slice(-3)
+              : indexedMessages;
 
           return (
             <article key={`${entry.type}-${thread.id}`} className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -247,65 +372,100 @@ export default function RecruiterCommunicationList(props: Props) {
                 </div>
               </header>
 
-              <div className="mt-3 rounded-lg bg-indigo-50/70 p-3 text-xs leading-relaxed text-slate-700">
-                <p className="mb-1 text-[11px] font-semibold text-indigo-700">
-                  {entry.type === 'feedback' ? 'Your feedback' : 'Your invitation'}
-                </p>
-                {initialMessage}
-              </div>
+              {hasMoreThanThree && (
+                <button
+                  type="button"
+                  onClick={() => toggleExpandedThread(threadKey)}
+                  aria-expanded={isThreadExpanded}
+                  className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline"
+                >
+                  {isThreadExpanded ? (
+                    <>
+                      Collapse
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      Expand ({threadMessages.length - 3} older messages)
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </>
+                  )}
+                </button>
+              )}
 
               <div className="mt-3 space-y-2">
-                {thread.replies.map((reply) => (
-                  <div
-                    key={reply.id}
-                    className={`rounded-lg p-3 text-xs ${
-                      reply.senderRole === 'candidate'
-                        ? 'bg-slate-100 text-slate-700'
-                        : 'ml-4 bg-emerald-50 text-emerald-900'
-                    }`}
-                  >
-                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold">
-                        {reply.senderRole === 'candidate' ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            {reply.senderName}
-                            {reply.candidateIsVerified && (
-                              <VerifiedBadge role="candidate" variant="icon" />
+                {visibleThreadMessages.map(({ msg, actualIndex }) => {
+                  const messageKey = String(
+                    msg.id || msg._id || `${threadKey}-msg-${actualIndex}`
+                  );
+                  const replyId = msg.replyId;
+
+                  return (
+                    <div
+                      key={messageKey}
+                      className={`rounded-lg p-3 text-xs ${
+                        msg.isInitial
+                          ? 'bg-indigo-50/70 text-slate-700'
+                          : msg.senderRole === 'candidate'
+                            ? 'bg-slate-100 text-slate-700'
+                            : 'ml-4 bg-emerald-50 text-emerald-900'
+                      }`}
+                    >
+                      {msg.isInitial ? (
+                        <p className="mb-1 text-[11px] font-semibold text-indigo-700">
+                          {entry.type === 'feedback' ? 'Your feedback' : 'Your invitation'}
+                        </p>
+                      ) : (
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold">
+                            {msg.senderRole === 'candidate' && msg.candidateIsVerified ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                {msg.senderName}
+                                <VerifiedBadge role="candidate" variant="icon" />
+                              </span>
+                            ) : (
+                              msg.senderName
                             )}
+                            <span className="ml-1 font-normal capitalize">
+                              ({msg.senderRole})
+                            </span>
                           </span>
-                        ) : (
-                          reply.senderName
-                        )}
-                        <span className="ml-1 font-normal capitalize">({reply.senderRole})</span>
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <time
-                          dateTime={reply.createdAt}
-                          title={formatProfessionalDateTime(reply.createdAt)}
-                          className="text-[10px] opacity-70"
-                        >
-                          {formatDateTimeLabel(reply.createdAt)}
-                        </time>
-                        {(user?.role === 'admin' ||
-                          (user?.role === 'recruiter' &&
-                            reply.senderRole === 'recruiter' &&
-                            reply.senderName === user.name)) && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteReply(entry, reply.id)}
-                            disabled={isPending}
-                            aria-label="Delete reply"
-                            title="Delete reply"
-                            className="rounded p-1 opacity-70 hover:bg-rose-100 hover:text-rose-700 disabled:opacity-40"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        )}
-                      </div>
+                          <div className="flex items-center gap-2">
+                            <time
+                              dateTime={msg.createdAt}
+                              title={formatProfessionalDateTime(msg.createdAt)}
+                              className="text-[10px] opacity-70"
+                            >
+                              {formatDateTimeLabel(msg.createdAt)}
+                            </time>
+                            {replyId &&
+                              (user?.role === 'admin' ||
+                                (user?.role === 'recruiter' &&
+                                  msg.senderRole === 'recruiter' &&
+                                  msg.senderName === user.name)) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteReply(entry, replyId)}
+                                  disabled={isPending}
+                                  aria-label="Delete reply"
+                                  title="Delete reply"
+                                  className="rounded p-1 opacity-70 hover:bg-rose-100 hover:text-rose-700 disabled:opacity-40"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                          </div>
+                        </div>
+                      )}
+                      <FeedbackMessageBody
+                        itemKey={messageKey}
+                        message={msg.text}
+                        expandedMsgKeys={expandedMsgKeys}
+                        onToggle={toggleExpandedMessage}
+                      />
                     </div>
-                    <p className="whitespace-pre-wrap">{reply.message}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {canReplyToThread(entry) && (
@@ -344,6 +504,16 @@ export default function RecruiterCommunicationList(props: Props) {
             </article>
           );
         })
+      )}
+      {props.mode === 'feedback' && entries.length > 3 && (
+        <button
+          type="button"
+          onClick={() => setShowAll((current) => !current)}
+          aria-expanded={showAll}
+          className="text-xs font-semibold text-indigo-600 hover:underline"
+        >
+          {showAll ? 'Show less' : `Show all (${entries.length})`}
+        </button>
       )}
       <ConfirmActionModal
         isOpen={deleteTarget !== null}

@@ -12,7 +12,6 @@ import {
   UserCheck,
   GraduationCap,
   Flame,
-  CalendarDays,
   LifeBuoy,
 } from 'lucide-react';
 import { RecruiterRightSidebarStats } from '@/actions/recruiterActions';
@@ -67,9 +66,8 @@ export function RecruiterLeftSidebar({
   const location = recruiterProfile?.location || 'Kyoto, Japan';
   const avatarUrl = recruiterProfile?.avatarUrl || user?.image || '';
   const badges = counts || {
-    pipelineCount: 0,
     feedbackRepliesCount: 0,
-    interviewRepliesCount: 0,
+    actionablePipelineCount: 0,
   };
   const initials = displayName
     .split(' ')
@@ -166,12 +164,6 @@ export function RecruiterLeftSidebar({
         <nav className="mt-3 flex flex-col space-y-1.5 text-sm">
           {[
             { href: '/', label: 'Talent Feed', icon: Search, badgeCount: 0 },
-            {
-              href: '/recruiter/pipeline',
-              label: 'Active Pipeline',
-              icon: Users,
-              badgeCount: badges.pipelineCount,
-            },
             { href: '/recruiter', label: 'My Profile Overview', icon: Building2, badgeCount: 0 },
             { href: '/recruiter/profile', label: 'Edit Profile', icon: UserCheck, badgeCount: 0 },
             {
@@ -181,10 +173,10 @@ export function RecruiterLeftSidebar({
               badgeCount: badges.feedbackRepliesCount,
             },
             {
-              href: '/recruiter/invitations',
-              label: 'Candidate Interview Replies',
-              icon: CalendarDays,
-              badgeCount: badges.interviewRepliesCount,
+              href: '/recruiter/pipeline',
+              label: 'Hiring Pipeline',
+              icon: Users,
+              badgeCount: badges.actionablePipelineCount,
             },
             {
               href: '/recruiter/support',

@@ -3,7 +3,14 @@
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useEffect, useMemo, useState, useTransition } from 'react';
-import { CalendarDays, CheckCircle2, Loader2, UserRoundCheck, X } from 'lucide-react';
+import {
+  CalendarDays,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  UserRoundCheck,
+  X,
+} from 'lucide-react';
 import {
   markPipelineNoShow,
   markPipelineInterviewConducted,
@@ -16,10 +23,11 @@ import { updateAssessmentManualScore } from '@/actions/assessmentActions';
 import type { AssessmentBuilderItem, HiringPipelineItem } from '@/types';
 import PublicIdTag from '@/components/ui/PublicIdTag';
 import InviteCandidateModal from '@/components/recruiter/InviteCandidateModal';
-import { ACTIVE_PIPELINE_STATUSES } from '@/lib/pipelineStatus';
+import AssignPipelineAssessmentModal from '@/components/recruiter/AssignPipelineAssessmentModal';
+import { ACTIVE_PIPELINE_STATUSES, RECRUITER_ACTIONABLE_PIPELINE_STATUSES } from '@/lib/pipelineStatus';
 import { formatProfessionalDateTime } from '@/lib/formatDateTime';
 import InterviewDetailsEditor from '@/components/recruiter/InterviewDetailsEditor';
-import AdvanceInterviewModal from '@/components/recruiter/AdvanceInterviewModal';
+import ScheduleInterviewModal from '@/components/recruiter/ScheduleInterviewModal';
 import { downloadInterviewCalendar } from '@/lib/downloadInterviewCalendar';
 
 const statusLabel: Record<string, string> = {
@@ -49,7 +57,16 @@ const pipelineStatusStyles: Record<string, string> = {
   no_show: 'bg-slate-100 text-slate-700',
 };
 
-type PipelineFilter = 'all' | 'active' | 'history';
+type PipelineFilter = 'needs_action' | 'all_active' | 'history';
+
+function safeHttpUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+  } catch {
+    return '';
+  }
+}
 
 export default function HiringPipelineManager({
   pipelines,
@@ -63,8 +80,7 @@ export default function HiringPipelineManager({
   const [notice, setNotice] = useState('');
   const [scoreDrafts, setScoreDrafts] = useState<Record<string, number>>({});
   const [clientNow, setClientNow] = useState<number | null>(null);
-  const [statusFilter, setStatusFilter] = useState<PipelineFilter>('all');
-  const [showAll, setShowAll] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<PipelineFilter>('needs_action');
   const [selectedPipelineId, setSelectedPipelineId] = useState<string | null>(null);
   const activeCandidateIds = useMemo(
     () =>
@@ -76,12 +92,12 @@ export default function HiringPipelineManager({
     [pipelines]
   );
   const filteredPipelines = pipelines.filter((pipeline) =>
-    statusFilter === 'all' ||
-    (statusFilter === 'active'
-      ? !finalStatuses.has(pipeline.status)
-      : finalStatuses.has(pipeline.status))
+    statusFilter === 'needs_action'
+      ? RECRUITER_ACTIONABLE_PIPELINE_STATUSES.includes(pipeline.status)
+      : statusFilter === 'all_active'
+        ? !finalStatuses.has(pipeline.status)
+        : finalStatuses.has(pipeline.status)
   );
-  const visiblePipelines = showAll ? filteredPipelines : filteredPipelines.slice(0, 3);
   const selectedPipeline = pipelines.find((pipeline) => pipeline.id === selectedPipelineId);
 
   useEffect(() => {
@@ -116,14 +132,13 @@ export default function HiringPipelineManager({
         </Link>
       </div>
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Filter hiring pipelines">
-        {(['all', 'active', 'history'] as const).map((filter) => (
+        {(['needs_action', 'all_active', 'history'] as const).map((filter) => (
           <button
             key={filter}
             type="button"
             aria-pressed={statusFilter === filter}
             onClick={() => {
               setStatusFilter(filter);
-              setShowAll(false);
             }}
             className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
               statusFilter === filter
@@ -131,7 +146,11 @@ export default function HiringPipelineManager({
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            {filter === 'all' ? 'All' : filter === 'active' ? 'Active' : 'History'}
+            {filter === 'needs_action'
+              ? 'Needs Action'
+              : filter === 'all_active'
+                ? 'All Active'
+                : 'History'}
           </button>
         ))}
       </div>
@@ -139,12 +158,15 @@ export default function HiringPipelineManager({
       {pipelines.length === 0 ? (
         <p className="mt-4 text-xs text-slate-500">Candidate hiring pipelines will appear here after an invitation.</p>
       ) : filteredPipelines.length === 0 ? (
-        <p className="mt-4 text-xs text-slate-500">No {statusFilter} pipeline items.</p>
+        <p className="mt-4 text-xs text-slate-500">
+          No pipeline items match this filter.
+        </p>
       ) : (
         <>
           <div className="mt-3 divide-y divide-slate-100">
-            {visiblePipelines.map((pipeline) => {
+            {filteredPipelines.map((pipeline) => {
             const isFinal = finalStatuses.has(pipeline.status);
+            const safeMeetingUrl = safeHttpUrl(pipeline.interviewDetails.meetingUrl);
             return (
               <div key={pipeline.id} className="py-2 first:pt-0">
                 <button
@@ -214,18 +236,31 @@ export default function HiringPipelineManager({
                   {pipeline.assessmentTitle ? ` · ${pipeline.assessmentTitle}` : ''}
                 </p>
                 {pipeline.selectedSlot && (
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs text-slate-600">
-                      Selected: {formatProfessionalDateTime(pipeline.selectedSlot.startAt)}
+                  <div
+                    className={`mt-3 rounded-lg border p-3 ${
+                      pipeline.status === 'slot_selected'
+                        ? 'border-sky-200 bg-sky-50'
+                        : 'border-indigo-100 bg-indigo-50/60'
+                    }`}
+                  >
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-sky-800">
+                      {pipeline.status === 'slot_selected' ? 'Candidate-selected slot' : 'Scheduled slot'}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => downloadInterviewCalendar(pipeline)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
-                    >
-                      <CalendarDays className="h-3.5 w-3.5" />
-                      Add to Calendar (.ics)
-                    </button>
+                    <p className="mt-1 text-xs font-bold text-slate-800">
+                      {formatProfessionalDateTime(pipeline.selectedSlot.startAt)}
+                      {' – '}
+                      {formatProfessionalDateTime(pipeline.selectedSlot.endAt)}
+                    </p>
+                    {pipeline.status === 'interview_scheduled' && (
+                      <button
+                        type="button"
+                        onClick={() => downloadInterviewCalendar(pipeline)}
+                        className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
+                      >
+                        <CalendarDays className="h-3.5 w-3.5" />
+                        Add to Calendar (.ics)
+                      </button>
+                    )}
                   </div>
                 )}
                 {pipeline.status === 'invited' && (
@@ -249,12 +284,53 @@ export default function HiringPipelineManager({
                   </div>
                 )}
                 {pipeline.status === 'slot_selected' && pipeline.track === 'assessment_first' && (
-                  <p className="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-xs font-medium text-violet-800">
-                    Awaiting candidate assessment
-                    {pipeline.assessmentDurationMinutes
-                      ? ` · ${pipeline.assessmentDurationMinutes} minutes`
-                      : ''}
-                  </p>
+                  <div className="mt-3 rounded-lg border border-violet-100 bg-violet-50/70 p-3">
+                    <p className="text-xs font-semibold text-violet-900">
+                      Assigned assessment: {pipeline.assessmentTitle || 'Timed assessment'}
+                      {pipeline.assessmentDurationMinutes
+                        ? ` · ${pipeline.assessmentDurationMinutes} minutes`
+                        : ''}
+                    </p>
+                    <p className="mt-1 text-[11px] text-violet-800">
+                      The candidate has not started the assessment yet.
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <AssignPipelineAssessmentModal
+                        pipeline={pipeline}
+                        assessments={assessments}
+                      />
+                      <ScheduleInterviewModal pipeline={pipeline} />
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => runAction(() => rejectPipelineCandidate(pipeline.id))}
+                        className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        Reject Candidate
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {pipeline.status === 'assessment_in_progress' && (
+                  <div className="mt-3 rounded-lg border border-violet-100 bg-violet-50/70 p-3">
+                    <p className="text-xs font-semibold text-violet-900">
+                      Assessment in progress
+                    </p>
+                    <p className="mt-1 text-[11px] text-violet-800">
+                      The candidate is currently completing the assigned assessment.
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <ScheduleInterviewModal pipeline={pipeline} />
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => runAction(() => rejectPipelineCandidate(pipeline.id))}
+                        className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        Reject Candidate
+                      </button>
+                    </div>
+                  </div>
                 )}
                 {pipeline.assessmentResult && (
                   <div className="mt-3 space-y-3 rounded-lg border border-violet-100 bg-violet-50/70 p-3">
@@ -307,9 +383,9 @@ export default function HiringPipelineManager({
                     })}
                   </div>
                 )}
-                {pipeline.status === 'assessment_completed' && pipeline.track === 'assessment_first' && (
+                {pipeline.status === 'assessment_completed' && (
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <AdvanceInterviewModal pipeline={pipeline} />
+                    <ScheduleInterviewModal pipeline={pipeline} />
                     <button
                       type="button"
                       disabled={pending}
@@ -322,6 +398,34 @@ export default function HiringPipelineManager({
                 )}
                 {pipeline.status === 'interview_scheduled' && pipeline.selectedSlot && (
                   <>
+                    <div className="mt-3 rounded-lg border border-sky-100 bg-sky-50/60 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-slate-800">
+                          Interview scheduled
+                        </p>
+                        {pipeline.interviewDetails.locationOrPlatform && (
+                          <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold text-sky-800 ring-1 ring-sky-100">
+                            {pipeline.interviewDetails.locationOrPlatform}
+                          </span>
+                        )}
+                      </div>
+                      {pipeline.interviewDetails.formalMessage && (
+                        <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                          {pipeline.interviewDetails.formalMessage}
+                        </p>
+                      )}
+                      {safeMeetingUrl && (
+                        <a
+                          href={safeMeetingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                        >
+                          Join Interview
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                    </div>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {!pipeline.interviewStartedAt && clientNow !== null &&
                         new Date(pipeline.selectedSlot.startAt).getTime() <= clientNow &&
@@ -335,12 +439,20 @@ export default function HiringPipelineManager({
                           <UserRoundCheck className="h-3.5 w-3.5" /> Mark interview completed
                         </button>
                       )}
-                      {pipeline.interviewCompletedAt && (
-                        <button type="button" disabled={pending} onClick={() => runAction(() => recruiterConfirmHire(pipeline.id))} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
-                          {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                          Send Offer / Confirm Hire
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={pending || !pipeline.interviewCompletedAt}
+                        title={
+                          pipeline.interviewCompletedAt
+                            ? 'Send an offer to the candidate'
+                            : 'Mark the interview completed before sending an offer'
+                        }
+                        onClick={() => runAction(() => recruiterConfirmHire(pipeline.id))}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                        Send Offer
+                      </button>
                       <button
                         type="button"
                         disabled={pending}
@@ -361,7 +473,7 @@ export default function HiringPipelineManager({
                     <InterviewDetailsEditor pipeline={pipeline} />
                   </>
                 )}
-                {['slot_selected', 'assessment_in_progress', 'interview_slots_proposed'].includes(pipeline.status) && (
+                {pipeline.status === 'interview_slots_proposed' && (
                   <button
                     type="button"
                     disabled={pending}
@@ -371,18 +483,23 @@ export default function HiringPipelineManager({
                     Reject Candidate
                   </button>
                 )}
-                {pipeline.status === 'offer_sent' && (
-                  <p className="mt-3 text-xs text-amber-700">Offer sent · awaiting candidate confirmation</p>
-                )}
-                {pipeline.status === 'hired' && pipeline.recruiterConfirmedAt && pipeline.candidateConfirmedAt && (
-                  <div className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-                    <p>Hired (Confirmed by Both Sides)</p>
-                    <p className="mt-1 font-normal">
-                      Recruiter: {formatProfessionalDateTime(pipeline.recruiterConfirmedAt)}
+                {['offer_sent', 'hired'].includes(pipeline.status) && (
+                  <div className="mt-3 rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                    <p className="font-semibold">
+                      Recruiter Confirmed:{' '}
+                      {pipeline.recruiterConfirmedAt
+                        ? formatProfessionalDateTime(pipeline.recruiterConfirmedAt)
+                        : 'Pending'}
                     </p>
-                    <p className="mt-0.5 font-normal">
-                      Candidate: {formatProfessionalDateTime(pipeline.candidateConfirmedAt)}
+                    <p className="mt-1 font-semibold">
+                      Candidate Accepted:{' '}
+                      {pipeline.candidateConfirmedAt
+                        ? formatProfessionalDateTime(pipeline.candidateConfirmedAt)
+                        : 'Pending'}
                     </p>
+                    {pipeline.status === 'hired' && (
+                      <p className="mt-2 font-bold">Hired · confirmed by both sides</p>
+                    )}
                   </div>
                 )}
                 {isFinal && (
@@ -414,16 +531,6 @@ export default function HiringPipelineManager({
             );
             })}
           </div>
-        {filteredPipelines.length > 3 && (
-          <button
-            type="button"
-            onClick={() => setShowAll((current) => !current)}
-            aria-expanded={showAll}
-            className="mt-2 text-xs font-semibold text-indigo-600 hover:underline"
-          >
-            {showAll ? 'Show less' : `View all ${filteredPipelines.length}`}
-          </button>
-        )}
         </>
       )}
     </section>

@@ -592,6 +592,54 @@ export async function selectPipelineSlot(
   revalidateHiringViews();
 }
 
+export async function assignPipelineAssessment(
+  pipelineId: string,
+  assessmentId: string
+): Promise<void> {
+  const { session } = await requireRoleSession(['recruiter']);
+  if (!Types.ObjectId.isValid(pipelineId) || !Types.ObjectId.isValid(assessmentId)) {
+    throw new Error('Select a valid hiring pipeline and assessment.');
+  }
+  await connectDB();
+  const assessment = await Assessment.findOne({
+    _id: new Types.ObjectId(assessmentId),
+    recruiterUserId: session.user.id,
+  })
+    .select('_id')
+    .lean<{ _id: Types.ObjectId } | null>();
+  if (!assessment) throw new Error('The selected assessment is not available.');
+
+  const updated = await HiringPipeline.findOneAndUpdate(
+    {
+      _id: new Types.ObjectId(pipelineId),
+      recruiterUserId: session.user.id,
+      status: 'slot_selected',
+      track: 'assessment_first',
+      'assessmentAttempt.startedAt': null,
+    },
+    {
+      $set: {
+        assessmentId: assessment._id.toString(),
+        updatedAt: new Date(),
+      },
+    },
+    { returnDocument: 'after' }
+  ).lean<PipelineSnapshot | null>();
+  if (!updated) {
+    throw new Error('Assessment can only be assigned before the candidate starts it.');
+  }
+  await createNotification({
+    recipientUserId: updated.candidateUserId,
+    type: 'assessment_assigned',
+    title: 'Assessment Assignment Updated',
+    message: `${updated.companyName} updated the assessment for ${updated.roleTitle}.`,
+    actorCompanyName: updated.companyName,
+    linkUrl: `/candidate/assessments/${pipelineId}`,
+    dedupeKey: `assessment_reassigned:${pipelineId}:${assessment._id.toString()}:${updated.updatedAt.getTime()}`,
+  });
+  revalidateHiringViews();
+}
+
 export async function declinePipelineInvitation(
   pipelineId: string,
   reason = ''
@@ -709,7 +757,7 @@ export async function advanceToInterview(
     {
       _id: id,
       recruiterUserId: session.user.id,
-      status: 'assessment_completed',
+      status: { $in: ['slot_selected', 'assessment_in_progress', 'assessment_completed'] },
       track: 'assessment_first',
     },
     {
@@ -728,7 +776,9 @@ export async function advanceToInterview(
     },
     { returnDocument: 'after' }
   ).lean<PipelineSnapshot | null>();
-  if (!pipeline) throw new Error('Only completed assessment pipelines can advance to interview.');
+  if (!pipeline) {
+    throw new Error('This pipeline is not ready to schedule an interview.');
+  }
   await createNotification({
     recipientUserId: pipeline.candidateUserId,
     type: 'hiring_update',

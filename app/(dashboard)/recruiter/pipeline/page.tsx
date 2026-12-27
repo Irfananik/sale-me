@@ -1,27 +1,12 @@
 import { Suspense } from 'react';
-import Link from 'next/link';
 import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
-import {
-  CheckCircle2,
-  Clock3,
-  MessageSquareText,
-  XCircle,
-} from 'lucide-react';
 import { getRecruiterCommunications } from '@/actions/recruiterActions';
 import { getMyHiringPipelines } from '@/actions/pipelineActions';
 import { getRecruiterAssessments } from '@/actions/assessmentActions';
 import HiringPipelineManager from '@/components/recruiter/HiringPipelineManager';
-import type {
-  RecruiterFeedbackThread,
-  RecruiterInterviewThread,
-} from '@/types';
+import { formatDateTimeLabel, formatProfessionalDateTime } from '@/lib/formatDateTime';
 import { requireRoleSession } from '@/lib/authGuard';
-import VerifiedBadge from '@/components/ui/VerifiedBadge';
-
-type PipelineEntry =
-  | { kind: 'invite'; item: RecruiterInterviewThread }
-  | { kind: 'feedback'; item: RecruiterFeedbackThread };
 
 async function RecruiterPipelineContent() {
   await connection();
@@ -35,99 +20,73 @@ async function RecruiterPipelineContent() {
     redirect('/login');
   }
 
-  const stages: Array<{
-    title: string;
-    icon: typeof Clock3;
-    style: string;
-    entries: PipelineEntry[];
-  }> = [
-    {
-      title: 'Pending Invite',
-      icon: Clock3,
-      style: 'text-amber-600',
-      entries: communications.invitations
-        .filter((invite) => invite.status === 'pending')
-        .map((item) => ({ kind: 'invite', item })),
-    },
-    {
-      title: 'Accepted / Interviewing',
-      icon: CheckCircle2,
-      style: 'text-emerald-600',
-      entries: communications.invitations
-        .filter((invite) => invite.status === 'accepted')
-        .map((item) => ({ kind: 'invite', item })),
-    },
-    {
-      title: 'Declined',
-      icon: XCircle,
-      style: 'text-rose-600',
-      entries: communications.invitations
-        .filter((invite) => invite.status === 'declined')
-        .map((item) => ({ kind: 'invite', item })),
-    },
-    {
-      title: 'Feedback Given',
-      icon: MessageSquareText,
-      style: 'text-indigo-600',
-      entries: communications.feedback.map((item) => ({ kind: 'feedback', item })),
-    },
-  ];
-
   return (
     <section className="space-y-5">
-      <HiringPipelineManager pipelines={hiringPipelines} assessments={assessments} />
       <header className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-        <h1 className="text-lg font-bold text-slate-900">Active Pipeline</h1>
+        <h1 className="text-lg font-bold text-slate-900">Hiring Pipeline</h1>
         <p className="mt-1 text-xs text-slate-500">
-          Follow invitation decisions and feedback across your candidate conversations.
+          Manage candidate assessments, interviews, and hiring outcomes.
         </p>
       </header>
 
-      {stages.map(({ title, icon: Icon, style, entries }) => (
-        <section key={title} className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Icon className={`h-4 w-4 ${style}`} />
-            {title}
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
-              {entries.length}
-            </span>
-          </h2>
-          {entries.length > 0 ? (
-            <div className="mt-3 space-y-2">
-              {entries.map(({ kind, item }) => (
-                <article key={`${kind}-${item.id}`} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Link
-                          href={`/recruiter/candidates/${item.candidate.id}`}
-                          className="text-xs font-bold text-indigo-700 hover:underline"
-                        >
-                          {item.candidate.fullName}
-                        </Link>
-                        {item.candidate.isVerifiedByAdmin && (
-                          <VerifiedBadge role="candidate" variant="icon" />
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500">{item.candidate.headline}</p>
-                    </div>
-                    <span className="text-[11px] text-slate-400">{item.createdAt}</span>
+      <HiringPipelineManager pipelines={hiringPipelines} assessments={assessments} />
+
+      {communications.invitations.length > 0 && (
+        <details className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-700">
+            Legacy Archive ({communications.invitations.length})
+          </summary>
+          <div className="mt-3 space-y-3">
+            {communications.invitations.map((invitation) => (
+              <article
+                key={invitation.id}
+                className="rounded-lg border border-slate-100 bg-slate-50 p-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-800">
+                      {invitation.candidate.fullName} · {invitation.jobRole}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {invitation.candidate.headline}
+                    </p>
                   </div>
-                  <p className="mt-2 text-xs text-slate-700">
-                    {kind === 'invite' ? `${item.jobRole}: ${item.message}` : item.comment}
+                  <div className="text-right">
+                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-600">
+                      {invitation.status}
+                    </span>
+                    <time
+                      dateTime={invitation.createdAt || undefined}
+                      title={formatProfessionalDateTime(invitation.createdAt || '')}
+                      className="mt-1 block text-[10px] text-slate-400"
+                    >
+                      {formatDateTimeLabel(invitation.createdAt || '')}
+                    </time>
+                  </div>
+                </div>
+                {invitation.message && (
+                  <p className="mt-2 whitespace-pre-wrap break-words text-xs text-slate-600">
+                    {invitation.message}
                   </p>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-3 text-xs text-slate-500">
-              {title === 'Pending Invite' && communications.invitations.length === 0
-                ? "You haven't sent any invitations yet."
-                : 'No candidates in this stage.'}
-            </p>
-          )}
-        </section>
-      ))}
+                )}
+                {invitation.replies.length > 0 && (
+                  <div className="mt-2 space-y-1 border-t border-slate-200 pt-2">
+                    {invitation.replies.map((reply) => (
+                      <p
+                        key={reply.id}
+                        className="whitespace-pre-wrap break-words text-[11px] text-slate-500"
+                      >
+                        <span className="font-semibold">{reply.senderName}:</span>{' '}
+                        {reply.message}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        </details>
+      )}
     </section>
   );
 }

@@ -15,7 +15,10 @@ import { RecruiterProfile } from '@/models/RecruiterProfile';
 import { ensureUserPublicId } from '@/lib/publicId';
 import { createNotification } from '@/lib/notifications';
 import { formatLatestEducation } from '@/lib/profileSummary';
-import { ACTIVE_PIPELINE_STATUSES } from '@/lib/pipelineStatus';
+import {
+  ACTIVE_PIPELINE_STATUSES,
+  RECRUITER_ACTIONABLE_PIPELINE_STATUSES,
+} from '@/lib/pipelineStatus';
 import { validateDataUrlImage } from '@/lib/validateDataUrlImage';
 import type {
   CandidateProfileData,
@@ -43,9 +46,8 @@ export interface RecruiterRightSidebarStats {
 }
 
 export interface RecruiterLeftSidebarCounts {
-  pipelineCount: number;
   feedbackRepliesCount: number;
-  interviewRepliesCount: number;
+  actionablePipelineCount: number;
 }
 
 export interface RecruiterOverviewStats {
@@ -1261,35 +1263,17 @@ export async function getRecruiterLeftSidebarCounts(): Promise<RecruiterLeftSide
       { recruiterName: session.user.name },
     ],
   };
-  const [feedback, invitations, feedbackRepliesCount, interviewRepliesCount] =
-    await Promise.all([
-      FeedbackNote.find(ownerFilter)
-        .select('candidateId')
-        .lean<Array<{ candidateId: { toString(): string } }>>(),
-      InterviewInvite.find(ownerFilter)
-        .select('candidateId')
-        .lean<Array<{ candidateId: { toString(): string } }>>(),
-      FeedbackNote.countDocuments({
-        ...ownerFilter,
-        isReadByRecruiter: { $ne: true },
-      }),
-      InterviewInvite.countDocuments({
-        ...ownerFilter,
-        isReadByRecruiter: { $ne: true },
-      }),
+  const [feedbackRepliesCount, actionablePipelineCount] = await Promise.all([
+    FeedbackNote.countDocuments({
+      ...ownerFilter,
+      isReadByRecruiter: { $ne: true },
+    }),
+    HiringPipeline.countDocuments({
+      recruiterUserId: session.user.id,
+      status: { $in: RECRUITER_ACTIONABLE_PIPELINE_STATUSES },
+    }),
   ]);
-  const candidateIds = [
-    ...new Set([
-      ...feedback.map((item) => item.candidateId.toString()),
-      ...invitations.map((item) => item.candidateId.toString()),
-    ]),
-  ];
-  const activeCandidateUserIds = await getActiveCandidateUserIds();
-  const pipelineCount = await CandidateProfile.countDocuments({
-    _id: { $in: candidateIds },
-    userId: { $in: Array.from(activeCandidateUserIds) },
-  });
-  return { pipelineCount, feedbackRepliesCount, interviewRepliesCount };
+  return { feedbackRepliesCount, actionablePipelineCount };
 }
 
 export async function markRecruiterFeedbackRead(): Promise<{
