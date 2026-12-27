@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import {
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   Loader2,
   UserRoundCheck,
@@ -96,6 +97,7 @@ export default function HiringPipelineManager({
   const [clientNow, setClientNow] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<PipelineFilter>('needs_action');
   const [selectedPipelineId, setSelectedPipelineId] = useState<string | null>(null);
+  const [isBreakdownOpen, setIsBreakdownOpen] = useState(false);
   const activeCandidateIds = useMemo(
     () =>
       new Set(
@@ -113,6 +115,16 @@ export default function HiringPipelineManager({
         : finalStatuses.has(pipeline.status)
   );
   const selectedPipeline = pipelines.find((pipeline) => pipeline.id === selectedPipelineId);
+
+  function openPipelineDetails(pipelineId: string) {
+    setIsBreakdownOpen(false);
+    setSelectedPipelineId(pipelineId);
+  }
+
+  function closePipelineDetails() {
+    setIsBreakdownOpen(false);
+    setSelectedPipelineId(null);
+  }
 
   useEffect(() => {
     const update = () => setClientNow(Date.now());
@@ -256,7 +268,7 @@ export default function HiringPipelineManager({
               <div key={pipeline.id} className="py-2 first:pt-0">
                 <button
                   type="button"
-                  onClick={() => setSelectedPipelineId(pipeline.id)}
+                  onClick={() => openPipelineDetails(pipeline.id)}
                   aria-label={`View ${pipeline.candidateName} pipeline for ${pipeline.roleTitle}`}
                   className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left hover:bg-slate-50"
                 >
@@ -278,7 +290,7 @@ export default function HiringPipelineManager({
                   <div
                     className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/50 p-4"
                     role="presentation"
-                    onClick={() => setSelectedPipelineId(null)}
+                    onClick={closePipelineDetails}
                   >
                     <div
                       role="dialog"
@@ -293,7 +305,7 @@ export default function HiringPipelineManager({
                         </h3>
                         <button
                           type="button"
-                          onClick={() => setSelectedPipelineId(null)}
+                          onClick={closePipelineDetails}
                           aria-label="Close hiring pipeline details"
                           className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
                         >
@@ -420,10 +432,15 @@ export default function HiringPipelineManager({
                 {assessmentResult && (
                   <div className="mt-3 space-y-3 rounded-lg border border-violet-100 bg-violet-50/70 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-violet-900">
-                        Result: {assessmentResult.scoreEarned}/{assessmentResult.maxScore}
-                        {' '}({assessmentResult.percentage}%) · {assessmentResult.passed ? 'Passed' : 'Failed'}
-                      </p>
+                      <div>
+                        <p className="text-xs font-bold text-violet-950">
+                          {pipeline.assessmentTitle || 'Assessment Result'}
+                        </p>
+                        <p className="mt-1 text-xs font-semibold text-violet-900">
+                          Result: {assessmentResult.scoreEarned}/{assessmentResult.maxScore}
+                          {' '}({assessmentResult.percentage}%) · {assessmentResult.passed ? 'Passed' : 'Failed'}
+                        </p>
+                      </div>
                       <span
                         className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
                           assessmentResult.gradingStatus === 'graded'
@@ -433,73 +450,123 @@ export default function HiringPipelineManager({
                       >
                         {assessmentResult.gradingStatus === 'graded'
                           ? 'Graded'
-                          : 'Submitted · Pending Review'}
+                          : 'Pending Manual Review'}
                       </span>
                     </div>
-                    {pipeline.assessmentQuestions.map((question) => {
-                      const answer = assessmentResult.answers.find((item) => item.questionId === question.questionId);
-                      const key = `${pipeline.id}:${question.questionId}`;
-                      const value = scoreDrafts[key] ?? answer?.pointsAwarded ?? 0;
-                      const response = question.type === 'mcq'
-                        ? answer?.selectedOptionIndex === undefined
-                          ? 'No answer'
-                          : question.options?.[answer.selectedOptionIndex] || 'Selected option unavailable'
-                        : answer?.writtenAnswer || 'No written response.';
-                      return (
-                        <div key={question.questionId} className="rounded-lg bg-white p-3">
-                          <p className="text-xs font-semibold text-slate-800">{question.prompt}</p>
-                          <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">Answer: {response}</p>
-                          <p className="mt-1 text-[11px] font-medium text-violet-700">
-                            Awarded {answer?.pointsAwarded ?? 0} / {question.points} points
-                          </p>
-                          {question.type === 'short_answer' && answer && (
-                            <div className="mt-2 flex items-center gap-2">
-                              <label htmlFor={key} className="text-[11px] text-slate-500">Manual score / {question.points}</label>
-                              <input
-                                id={key}
-                                type="number"
-                                min={0}
-                                max={question.points}
-                                value={value}
-                                onChange={(event) => setScoreDrafts((current) => ({ ...current, [key]: Number(event.target.value) }))}
-                                className="w-20 rounded border border-slate-300 px-2 py-1 text-xs"
-                              />
-                              <button
-                                type="button"
-                                disabled={pending}
-                                onClick={() =>
-                                  saveAssessmentScore(
-                                    pipeline,
-                                    question.questionId,
-                                    value,
-                                    key
-                                  )
-                                }
-                                className="rounded bg-white px-2.5 py-1.5 text-[11px] font-semibold text-violet-700 ring-1 ring-violet-200 disabled:opacity-50"
-                              >
-                                Save score
-                              </button>
-                            </div>
-                          )}
-                          {scoreSaveFeedback[key] && (
-                            <p
-                              role={
-                                scoreSaveFeedback[key].kind === 'error'
-                                  ? 'alert'
-                                  : 'status'
-                              }
-                              className={`mt-2 text-[11px] font-medium ${
-                                scoreSaveFeedback[key].kind === 'error'
-                                  ? 'text-rose-700'
-                                  : 'text-emerald-700'
-                              }`}
-                            >
-                              {scoreSaveFeedback[key].message}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                    {pipeline.assessmentQuestions.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          aria-expanded={isBreakdownOpen}
+                          aria-controls={`assessment-breakdown-${pipeline.id}`}
+                          onClick={() => setIsBreakdownOpen((open) => !open)}
+                          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold text-violet-800 transition-colors hover:bg-violet-100 hover:text-violet-950"
+                        >
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform ${
+                              isBreakdownOpen ? '' : '-rotate-90'
+                            }`}
+                          />
+                          {isBreakdownOpen
+                            ? 'Hide Question Breakdown'
+                            : 'View Question Breakdown'}
+                        </button>
+                        {isBreakdownOpen && (
+                          <div
+                            id={`assessment-breakdown-${pipeline.id}`}
+                            className="space-y-3"
+                          >
+                            {pipeline.assessmentQuestions.map((question) => {
+                              const answer = assessmentResult.answers.find(
+                                (item) => item.questionId === question.questionId
+                              );
+                              const key = `${pipeline.id}:${question.questionId}`;
+                              const value =
+                                scoreDrafts[key] ?? answer?.pointsAwarded ?? 0;
+                              const response =
+                                question.type === 'mcq'
+                                  ? answer?.selectedOptionIndex === undefined
+                                    ? 'No answer'
+                                    : question.options?.[answer.selectedOptionIndex] ||
+                                      'Selected option unavailable'
+                                  : answer?.writtenAnswer || 'No written response.';
+                              return (
+                                <div
+                                  key={question.questionId}
+                                  className="rounded-lg bg-white p-3"
+                                >
+                                  <p className="text-xs font-semibold text-slate-800">
+                                    {question.prompt}
+                                  </p>
+                                  <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">
+                                    Answer: {response}
+                                  </p>
+                                  <p className="mt-1 text-[11px] font-medium text-violet-700">
+                                    Awarded {answer?.pointsAwarded ?? 0} / {question.points} points
+                                  </p>
+                                  {question.type === 'short_answer' && answer && (
+                                    <div className="mt-2 flex items-center gap-2">
+                                      <label
+                                        htmlFor={key}
+                                        className="text-[11px] text-slate-500"
+                                      >
+                                        Manual score / {question.points}
+                                      </label>
+                                      <input
+                                        id={key}
+                                        type="number"
+                                        min={0}
+                                        max={question.points}
+                                        disabled={isFinal}
+                                        value={value}
+                                        onChange={(event) =>
+                                          setScoreDrafts((current) => ({
+                                            ...current,
+                                            [key]: Number(event.target.value),
+                                          }))
+                                        }
+                                        className="w-20 rounded border border-slate-300 px-2 py-1 text-xs"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={isFinal}
+                                        onClick={() =>
+                                          saveAssessmentScore(
+                                            pipeline,
+                                            question.questionId,
+                                            value,
+                                            key
+                                          )
+                                        }
+                                        className="rounded bg-white px-2.5 py-1.5 text-[11px] font-semibold text-violet-700 ring-1 ring-violet-200 disabled:opacity-50"
+                                      >
+                                        Save score
+                                      </button>
+                                    </div>
+                                  )}
+                                  {scoreSaveFeedback[key] && (
+                                    <p
+                                      role={
+                                        scoreSaveFeedback[key].kind === 'error'
+                                          ? 'alert'
+                                          : 'status'
+                                      }
+                                      className={`mt-2 text-[11px] font-medium ${
+                                        scoreSaveFeedback[key].kind === 'error'
+                                          ? 'text-rose-700'
+                                          : 'text-emerald-700'
+                                      }`}
+                                    >
+                                      {scoreSaveFeedback[key].message}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
                 {pipeline.status === 'assessment_completed' && (
