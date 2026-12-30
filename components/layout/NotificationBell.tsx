@@ -1,29 +1,31 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Bell, CalendarClock, Eye, Loader2, MailOpen } from 'lucide-react';
-import { getMyNotifications, markAllNotificationsRead, markNotificationRead } from '@/actions/notificationActions';
+import { getMyNotifications, markAllNotificationsRead } from '@/actions/notificationActions';
+import { getNotificationLink } from '@/lib/notificationLinks';
 import type { NotificationItem } from '@/types';
 import { formatRelativeTime } from '@/lib/formatDateTime';
 import { useThemeLocale } from '@/components/shared/ThemeLocaleProvider';
 
-function isInternalLink(url: string): boolean {
-  return url.startsWith('/') && !url.startsWith('//');
-}
-
 export default function NotificationBell() {
   const router = useRouter();
+  const pathname = usePathname();
   const { t } = useThemeLocale();
   const containerRef = useRef<HTMLDivElement>(null);
+  const refreshInFlight = useRef(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingNewsHash, setPendingNewsHash] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
     setIsLoading(true);
     try {
       const result = await getMyNotifications();
@@ -34,6 +36,7 @@ export default function NotificationBell() {
       console.error('[notifications]', loadError);
       setError('Unable to load notifications.');
     } finally {
+      refreshInFlight.current = false;
       setIsLoading(false);
     }
   }, []);
@@ -42,17 +45,44 @@ export default function NotificationBell() {
     const initialFetch = window.setTimeout(() => void refresh(), 0);
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh();
-    }, 30_000);
+    }, 15_000);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') void refresh();
     };
+    const handleWindowFocus = () => void refresh();
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleWindowFocus);
     return () => {
       window.clearTimeout(initialFetch);
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleWindowFocus);
     };
   }, [refresh]);
+
+  useEffect(() => {
+    if (pathname !== '/news' || !pendingNewsHash) return;
+
+    let attempts = 0;
+    let frame = 0;
+    const scrollToPost = () => {
+      const post = document.getElementById(pendingNewsHash);
+      if (post) {
+        post.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setPendingNewsHash(null);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 90) {
+        frame = window.requestAnimationFrame(scrollToPost);
+      } else {
+        setPendingNewsHash(null);
+      }
+    };
+
+    frame = window.requestAnimationFrame(scrollToPost);
+    return () => window.cancelAnimationFrame(frame);
+  }, [pathname, pendingNewsHash]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -66,18 +96,39 @@ export default function NotificationBell() {
   }, [isOpen]);
 
   const handleNotificationClick = async (item: NotificationItem) => {
-    try {
-      if (!item.isRead) await markNotificationRead(item.id);
-      setItems((current) =>
-        current.map((entry) => (entry.id === item.id ? { ...entry, isRead: true } : entry))
-      );
-      setUnreadCount((count) => (item.isRead ? count : Math.max(0, count - 1)));
-      setIsOpen(false);
-      if (isInternalLink(item.linkUrl)) router.push(item.linkUrl);
-    } catch (actionError) {
-      console.error('[notifications]', actionError);
-      setError('Unable to update this notification.');
+    const destination = getNotificationLink(item.type, item.linkUrl, item.pipelineId);
+    setItems((current) =>
+      current.map((entry) => (entry.id === item.id ? { ...entry, isRead: true } : entry))
+    );
+    setUnreadCount((count) => (item.isRead ? count : Math.max(0, count - 1)));
+    setIsOpen(false);
+
+    if (!item.isRead) {
+      try {
+        const response = await fetch(
+          `/api/notifications/${encodeURIComponent(item.id)}/read`,
+          { method: 'PATCH' }
+        );
+        if (!response.ok) {
+          throw new Error('Unable to update this notification.');
+        }
+        setError(null);
+      } catch (actionError) {
+        console.error('[notifications]', actionError);
+        setError('Unable to update this notification.');
+      }
     }
+
+    const destinationUrl = new URL(destination, window.location.origin);
+    if (destinationUrl.pathname === '/news' && destinationUrl.hash) {
+      const encodedHash = destinationUrl.hash.slice(1);
+      try {
+        setPendingNewsHash(decodeURIComponent(encodedHash));
+      } catch {
+        setPendingNewsHash(encodedHash);
+      }
+    }
+    router.push(destination);
   };
 
   const handleMarkAllRead = async () => {

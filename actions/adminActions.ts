@@ -12,7 +12,6 @@ import type {
   AdminProfileItem,
   AdminRosterItem,
   CommunicationSenderRole,
-  PlatformAnnouncementItem,
 } from '@/types';
 import type {
   AdminActivityRow,
@@ -30,12 +29,11 @@ import { AdminLog } from '@/models/AdminLog';
 import { AdminMessage } from '@/models/AdminMessage';
 import { AdminOtpRequest } from '@/models/AdminOtpRequest';
 import { AdminProfile } from '@/models/AdminProfile';
-import { PlatformAnnouncement } from '@/models/PlatformAnnouncement';
+import { HiringPipeline } from '@/models/HiringPipeline';
 import { CandidateProfile } from '@/models/CandidateProfile';
 import { FeedbackNote } from '@/models/FeedbackNote';
 import { InterviewInvite } from '@/models/InterviewInvite';
 import { RecruiterProfile } from '@/models/RecruiterProfile';
-import { Notification } from '@/models/Notification';
 import { ensureUserPublicId, generateRolePublicId } from '@/lib/publicId';
 
 type AuthSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
@@ -98,6 +96,11 @@ interface RawAdminLog {
   createdAt?: Date | string;
 }
 
+interface RawAggregateCount extends MongoDocument {
+  _id: unknown;
+  count: number;
+}
+
 interface RawAdminMessage {
   _id: Types.ObjectId;
   userId: string;
@@ -120,16 +123,6 @@ interface RawAdminMessage {
   }>;
   createdAt: Date;
   updatedAt: Date;
-}
-
-interface RawPlatformAnnouncement {
-  _id: Types.ObjectId;
-  title: string;
-  message: string;
-  audience: 'all' | 'candidate' | 'recruiter';
-  severity: 'info' | 'warning' | 'urgent';
-  createdByAdminName: string;
-  createdAt: Date;
 }
 
 async function requireAdminSession(): Promise<AuthSession> {
@@ -170,6 +163,8 @@ async function logActivity(session: AuthSession, description: string): Promise<v
 function revalidateAdminAndPublic(): void {
   revalidatePath('/admin');
   revalidatePath('/');
+  revalidatePath('/candidate');
+  revalidatePath('/recruiter');
 }
 
 function serializeMessageThread(thread: RawAdminMessage): AdminMessageThreadItem {
@@ -211,6 +206,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
   const currentUser = await userCollection.findOne({
     _id: new Types.ObjectId(currentUserId),
     role: 'admin',
+    deletedAt: null,
   });
   if (!currentUser) {
     throw new Error('Administrator account not found.');
@@ -230,7 +226,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
   }
 
   const allUsers = await userCollection
-    .find({})
+    .find({ deletedAt: null })
     .sort({ createdAt: -1 })
     .toArray();
   await Promise.all(
@@ -249,9 +245,10 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     rawInvitations,
     rawNotes,
     rawThreads,
-    rawAnnouncements,
     rawActivities,
     adminProfiles,
+    rawAccountStatusCounts,
+    rawPipelineStatusCounts,
   ] = await Promise.all([
     CandidateProfile.find()
       .select('_id userId fullName avatarUrl isPublished isVerifiedByAdmin')
@@ -264,9 +261,33 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     InterviewInvite.find().sort({ createdAt: -1 }).lean<RawInterviewInvite[]>(),
     FeedbackNote.find().sort({ createdAt: -1 }).lean<RawFeedbackNote[]>(),
     AdminMessage.find().sort({ updatedAt: -1 }).lean<RawAdminMessage[]>(),
-    PlatformAnnouncement.find().sort({ createdAt: -1 }).limit(100).lean<RawPlatformAnnouncement[]>(),
     AdminLog.find().sort({ createdAt: -1 }).limit(12).lean<RawAdminLog[]>(),
     AdminProfile.find().lean(),
+    userCollection
+      .aggregate<RawAggregateCount>([
+        {
+          $match: {
+            role: { $in: ['admin', 'candidate', 'recruiter'] },
+            deletedAt: null,
+          },
+        },
+        {
+          $group: {
+            _id: { $ifNull: ['$status', 'active'] },
+            count: { $sum: 1 },
+          },
+        },
+      ])
+      .toArray(),
+    HiringPipeline.aggregate<RawAggregateCount>([
+      {
+        $group: {
+          _id: { $ifNull: ['$status', 'invited'] },
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]).exec(),
   ]);
 
   const usersById = new Map(
@@ -385,24 +406,38 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     description: activity.description || '',
     createdAt: serializeCreatedAt(activity.createdAt),
   }));
-  const announcements: PlatformAnnouncementItem[] = rawAnnouncements.map((announcement) => ({
-    id: announcement._id.toString(),
-    title: announcement.title,
-    message: announcement.message,
-    audience: announcement.audience,
-    severity: announcement.severity,
-    createdByAdminName: announcement.createdByAdminName,
-    createdAt: serializeCreatedAt(announcement.createdAt),
-  }));
+  const accountMetrics = {
+    totalAccounts: 0,
+    activeAccounts: 0,
+    pendingAccounts: 0,
+    suspendedAccounts: 0,
+  };
+  for (const metric of rawAccountStatusCounts) {
+    if (typeof metric._id !== 'string') continue;
+    accountMetrics.totalAccounts += metric.count;
+    if (metric._id === 'active') accountMetrics.activeAccounts += metric.count;
+    if (metric._id === 'pending_approval') {
+      accountMetrics.pendingAccounts += metric.count;
+    }
+    if (metric._id === 'suspended') {
+      accountMetrics.suspendedAccounts += metric.count;
+    }
+  }
+  const pipelineStatusMetrics = rawPipelineStatusCounts.flatMap((metric) =>
+    typeof metric._id === 'string'
+      ? [{ status: metric._id, count: metric.count }]
+      : []
+  );
 
   return {
     currentAdmin,
     adminRoster,
     users,
+    accountMetrics,
+    pipelineStatusMetrics,
     invitations,
     comments,
     messageThreads: rawThreads.map(serializeMessageThread),
-    announcements,
     activities,
   };
 }
@@ -639,10 +674,21 @@ export async function updateUserAccountStatus(
   }
 
   const result = await userCollection.updateOne(
-    { _id: objectId },
+    {
+      _id: objectId,
+      role: user.role,
+      ...(user.status === undefined
+        ? { status: { $exists: false } }
+        : { status: user.status }),
+    },
     { $set: { status: nextStatus, updatedAt: new Date() } }
   );
-  if (result.matchedCount === 0) return { success: false, error: 'Account not found.' };
+  if (result.matchedCount === 0) {
+    return {
+      success: false,
+      error: 'This account changed while you were reviewing it. Refresh and try again.',
+    };
+  }
 
   await logActivity(
     session,
@@ -697,8 +743,14 @@ export async function updateUserRole(
     }
   }
 
-  await userCollection.updateOne(
-    { _id: objectId },
+  const updateResult = await userCollection.updateOne(
+    {
+      _id: objectId,
+      role: user.role,
+      ...(user.status === undefined
+        ? { status: { $exists: false } }
+        : { status: user.status }),
+    },
     {
       $set: {
         role: nextRole,
@@ -708,6 +760,12 @@ export async function updateUserRole(
       },
     }
   );
+  if (updateResult.matchedCount === 0) {
+    return {
+      success: false,
+      error: 'This account changed while you were reviewing it. Refresh and try again.',
+    };
+  }
   if (nextRole === 'admin') {
     await AdminProfile.findOneAndUpdate(
       { userId: targetUserId },
@@ -735,7 +793,7 @@ export async function toggleCandidateProfileVisibility(
   isPublished: boolean
 ): Promise<{ success: boolean; error?: string }> {
   const session = await requireAdminSession();
-  if (!Types.ObjectId.isValid(profileId)) {
+  if (!Types.ObjectId.isValid(profileId) || typeof isPublished !== 'boolean') {
     return { success: false, error: 'Candidate profile not found.' };
   }
   await connectDB();
@@ -758,7 +816,10 @@ export async function toggleCandidateAdminVerified(
   isVerifiedByAdmin: boolean
 ): Promise<{ success: boolean; error?: string }> {
   const session = await requireAdminSession();
-  if (!Types.ObjectId.isValid(profileId)) {
+  if (
+    !Types.ObjectId.isValid(profileId) ||
+    typeof isVerifiedByAdmin !== 'boolean'
+  ) {
     return { success: false, error: 'Candidate profile not found.' };
   }
   await connectDB();
@@ -776,11 +837,12 @@ export async function toggleCandidateAdminVerified(
   return { success: true };
 }
 
-export async function toggleRecruiterAdminVerified(
-  userId: string
+export async function setRecruiterAdminVerified(
+  userId: string,
+  isVerifiedByAdmin: boolean
 ): Promise<{ success: boolean; error?: string; isVerifiedByAdmin?: boolean }> {
   const session = await requireAdminSession();
-  if (!Types.ObjectId.isValid(userId)) {
+  if (!Types.ObjectId.isValid(userId) || typeof isVerifiedByAdmin !== 'boolean') {
     return { success: false, error: 'Recruiter account not found.' };
   }
 
@@ -791,31 +853,20 @@ export async function toggleRecruiterAdminVerified(
   });
   if (!user) return { success: false, error: 'Recruiter account not found.' };
 
-  const existingProfile = await RecruiterProfile.findOne({ userId }).lean();
-  let isVerifiedByAdmin: boolean;
-  if (existingProfile) {
-    isVerifiedByAdmin = !Boolean(existingProfile.isVerifiedByAdmin);
-    await RecruiterProfile.updateOne(
-      { _id: existingProfile._id },
-      { $set: { isVerifiedByAdmin } }
-    );
-  } else {
-    const starterProfile = await RecruiterProfile.findOneAndUpdate(
-      { userId },
-      {
-        $setOnInsert: {
-          userId,
-          fullName: user.name?.trim() || 'Recruiter',
-          companyName: user.companyName?.trim() || 'Independent Recruiter',
-          isVerifiedByAdmin: true,
-        },
+  const recruiterProfile = await RecruiterProfile.findOneAndUpdate(
+    { userId },
+    {
+      $set: { isVerifiedByAdmin },
+      $setOnInsert: {
+        userId,
+        fullName: user.name?.trim() || 'Recruiter',
+        companyName: user.companyName?.trim() || 'Independent Recruiter',
       },
-      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
-    ).lean();
-    if (!starterProfile) {
-      throw new Error('Unable to create the recruiter profile.');
-    }
-    isVerifiedByAdmin = Boolean(starterProfile.isVerifiedByAdmin);
+    },
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
+  ).lean();
+  if (!recruiterProfile) {
+    throw new Error('Unable to update recruiter verification.');
   }
 
   const recruiterName = user.name?.trim() || user.email || 'Recruiter';
@@ -951,100 +1002,6 @@ export async function sendAdminMessageToUser(input: {
   revalidatePath('/candidate');
   revalidatePath('/recruiter');
   revalidatePath(`/${userRole}/support`);
-  return { success: true };
-}
-
-function revalidateAnnouncementPaths(): void {
-  revalidatePath('/admin');
-  revalidatePath('/candidate');
-  revalidatePath('/recruiter');
-  revalidatePath('/candidate/support');
-  revalidatePath('/recruiter/support');
-}
-
-export async function sendPlatformAnnouncement(input: {
-  title: string;
-  message: string;
-  audience: 'all' | 'candidate' | 'recruiter';
-  severity: 'info' | 'warning' | 'urgent';
-}): Promise<{ success: boolean; error?: string }> {
-  const { session } = await requireRoleSession(['admin']);
-  if (
-    !input ||
-    typeof input.title !== 'string' ||
-    typeof input.message !== 'string'
-  ) {
-    return { success: false, error: 'Enter a valid title, message, audience, and priority.' };
-  }
-  const title = input.title.trim();
-  const message = input.message.trim();
-  if (
-    !title ||
-    title.length > 160 ||
-    !message ||
-    message.length > 4000 ||
-    !['all', 'candidate', 'recruiter'].includes(input.audience) ||
-    !['info', 'warning', 'urgent'].includes(input.severity)
-  ) {
-    return {
-      success: false,
-      error: 'Enter a title and message, and choose a valid audience and priority.',
-    };
-  }
-
-  await connectDB();
-  const announcement = await PlatformAnnouncement.create({
-    title,
-    message,
-    audience: input.audience,
-    severity: input.severity,
-    createdByAdminName: getActorName(session),
-  });
-  const roles = input.audience === 'all'
-    ? ['candidate', 'recruiter', 'admin']
-    : [input.audience];
-  const recipients = await getUserCollection()
-    .find({
-      role: { $in: roles },
-      status: { $ne: 'suspended' },
-      deletedAt: null,
-    })
-    .project<{ _id: Types.ObjectId }>({ _id: 1 })
-    .toArray();
-  if (recipients.length) {
-    await Notification.insertMany(
-      recipients.map((recipient) => ({
-        recipientUserId: recipient._id.toString(),
-        type: 'news_posted',
-        title,
-        message,
-        linkUrl: '/',
-        dedupeKey: `news_posted:${announcement._id.toString()}`,
-      }))
-    );
-  }
-  await logActivity(session, `Broadcast "${title}" to ${input.audience} users.`);
-  revalidateAnnouncementPaths();
-  return { success: true };
-}
-
-export async function deletePlatformAnnouncement(
-  id: string
-): Promise<{ success: boolean; error?: string }> {
-  const { session } = await requireRoleSession(['admin']);
-  if (!Types.ObjectId.isValid(id)) {
-    return { success: false, error: 'Announcement not found.' };
-  }
-
-  await connectDB();
-  const announcement = await PlatformAnnouncement.findByIdAndDelete(id).lean<{
-    title: string;
-    audience: string;
-  } | null>();
-  if (!announcement) return { success: false, error: 'Announcement not found.' };
-
-  await logActivity(session, `Deleted the "${announcement.title}" announcement.`);
-  revalidateAnnouncementPaths();
   return { success: true };
 }
 

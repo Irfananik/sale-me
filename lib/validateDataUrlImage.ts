@@ -9,7 +9,7 @@ export function validateDataUrlImage(
   maxBytes = 100 * 1024
 ): DataUrlImageValidation {
   const match =
-    /^data:image\/(?:webp|jpeg|png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+    /^data:image\/(?:webp|jpeg|png|gif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
   if (!match?.[1]) return { valid: false };
 
   const base64 = match[1];

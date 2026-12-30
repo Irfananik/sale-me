@@ -7,6 +7,9 @@ export interface ImageCompressionOptions {
   maxDimension?: number;
   fallbackDimension?: number;
   maxBytes?: number;
+  maxSourceBytes?: number;
+  dimensions?: number[];
+  qualitySteps?: number[];
 }
 
 export function getDataUrlByteSize(dataUrl: string): number | null {
@@ -15,7 +18,8 @@ export function getDataUrlByteSize(dataUrl: string): number | null {
 
   const unpaddedBase64 = match[1].replace(/=+$/, '');
   if (unpaddedBase64.length % 4 === 1) return null;
-  return Math.floor((unpaddedBase64.length * 3) / 4);
+  const paddingLength = match[1].length - unpaddedBase64.length;
+  return Math.floor((match[1].length * 3) / 4) - paddingLength;
 }
 
 export async function compressImageFile(
@@ -32,15 +36,29 @@ export async function compressImageFile(
   const maxDimension = options.maxDimension ?? 512;
   const fallbackDimension = options.fallbackDimension ?? 320;
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+  const maxSourceBytes = options.maxSourceBytes ?? MAX_SOURCE_BYTES;
+  const dimensions = options.dimensions ?? [maxDimension, fallbackDimension];
+  const qualitySteps = options.qualitySteps ?? QUALITY_STEPS;
   if (
     !Number.isFinite(maxDimension) ||
     !Number.isFinite(fallbackDimension) ||
     !Number.isFinite(maxBytes) ||
+    !Number.isFinite(maxSourceBytes) ||
     maxDimension < 1 ||
     fallbackDimension < 1 ||
-    maxBytes < 1
+    maxBytes < 1 ||
+    maxSourceBytes < 1 ||
+    dimensions.length === 0 ||
+    dimensions.some((dimension) => !Number.isFinite(dimension) || dimension < 1) ||
+    qualitySteps.length === 0 ||
+    qualitySteps.some(
+      (quality) => !Number.isFinite(quality) || quality <= 0 || quality > 1
+    )
   ) {
     throw new Error('Image compression settings are invalid.');
+  }
+  if (file.size > maxSourceBytes) {
+    throw new Error(`This image is larger than ${Math.round(maxSourceBytes / 1024)} KB.`);
   }
 
   const objectUrl = URL.createObjectURL(file);
@@ -63,8 +81,7 @@ export async function compressImageFile(
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'high';
 
-    const dimensions = [...new Set([maxDimension, fallbackDimension])];
-    for (const dimension of dimensions) {
+    for (const dimension of [...new Set(dimensions)]) {
       const scale = Math.min(1, dimension / Math.max(image.naturalWidth, image.naturalHeight));
       const width = Math.max(1, Math.round(image.naturalWidth * scale));
       const height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -73,7 +90,7 @@ export async function compressImageFile(
       context.clearRect(0, 0, width, height);
       context.drawImage(image, 0, 0, width, height);
 
-      for (const quality of QUALITY_STEPS) {
+      for (const quality of qualitySteps) {
         let dataUrl = canvas.toDataURL('image/webp', quality);
         if (!dataUrl.startsWith('data:image/webp;')) {
           dataUrl = canvas.toDataURL('image/jpeg', quality);

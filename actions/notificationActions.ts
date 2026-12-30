@@ -5,6 +5,7 @@ import { Types } from 'mongoose';
 import { requireRoleSession } from '@/lib/authGuard';
 import { connectDB } from '@/lib/db';
 import { Notification } from '@/models/Notification';
+import { getNotificationLink } from '@/lib/notificationLinks';
 import type { NotificationItem } from '@/types';
 
 interface RawNotification {
@@ -26,7 +27,7 @@ function serializeNotification(doc: RawNotification): NotificationItem {
     type: doc.type,
     title: doc.title,
     message: doc.message,
-    linkUrl: doc.linkUrl || '',
+    linkUrl: getNotificationLink(doc.type, doc.linkUrl, doc.pipelineId),
     actorCompanyName: doc.actorCompanyName || '',
     isRead: doc.isRead,
     createdAt: new Date(doc.createdAt).toISOString(),

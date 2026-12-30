@@ -2,6 +2,7 @@ import 'server-only';
 
 import { connectDB } from '@/lib/db';
 import { Notification } from '@/models/Notification';
+import { getNotificationLink } from '@/lib/notificationLinks';
 import type { NotificationType } from '@/types';
 
 export interface CreateNotificationInput {
@@ -34,7 +35,7 @@ export async function createNotification(
     type: input.type,
     title: input.title,
     message: input.message,
-    linkUrl: input.linkUrl || '',
+    linkUrl: getNotificationLink(input.type, input.linkUrl, input.pipelineId),
     actorCompanyName: input.actorCompanyName || '',
     dedupeKey: input.dedupeKey || '',
     ...(input.pipelineId ? { pipelineId: input.pipelineId } : {}),

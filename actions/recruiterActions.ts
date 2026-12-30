@@ -1635,6 +1635,26 @@ export async function replyToFeedbackNote(
     if (!updated) {
       return { success: false, error: 'Feedback note not found.' };
     }
+    const candidateProfile = await CandidateProfile.findById(note.candidateId)
+      .select('userId')
+      .lean<{ userId?: string } | null>();
+    const recipientUserId =
+      replySession.role === 'candidate'
+        ? note.recruiterId
+        : candidateProfile?.userId;
+    if (recipientUserId && recipientUserId !== replySession.session.user.id) {
+      await createNotification({
+        recipientUserId,
+        type: 'hiring_update',
+        title: 'New feedback reply',
+        message: `${replySession.session.user.name || 'A user'} replied to your feedback.`,
+        linkUrl:
+          replySession.role === 'candidate'
+            ? '/recruiter/feedback'
+            : '/candidate',
+        actorCompanyName: replySession.session.user.name || '',
+      });
+    }
     revalidateCommunicationPaths();
     return { success: true };
   } catch (error) {

@@ -1,8 +1,15 @@
-import type { HiringPipelineAuditItem } from '@/types';
+import type { HiringPipelineAuditItem, HiringPipelineStatus } from '@/types';
 import PublicIdTag from '@/components/ui/PublicIdTag';
 import { formatProfessionalDateTime } from '@/lib/formatDateTime';
 
-const statusStyles: Record<string, string> = {
+const statusStyles: Record<HiringPipelineStatus, string> = {
+  invited: 'bg-slate-100 text-slate-700',
+  slot_selected: 'bg-indigo-50 text-indigo-700',
+  assessment_in_progress: 'bg-violet-50 text-violet-700',
+  assessment_completed: 'bg-sky-50 text-sky-700',
+  interview_slots_proposed: 'bg-purple-50 text-purple-700',
+  interview_scheduled: 'bg-indigo-100 text-indigo-800',
+  interview_completed: 'bg-blue-50 text-blue-700',
   hired: 'bg-emerald-100 text-emerald-800',
   offer_sent: 'bg-amber-50 text-amber-800',
   rejected: 'bg-rose-50 text-rose-700',
@@ -23,7 +30,10 @@ export default function HiringPipelineAuditTable({
   items: HiringPipelineAuditItem[];
 }) {
   return (
-    <section className="mx-auto max-w-7xl px-4 pb-8 sm:px-6 lg:px-8">
+    <section
+      id="pipeline-audit"
+      className="mx-auto max-w-7xl px-4 pb-8 sm:px-6 lg:px-8"
+    >
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
@@ -63,7 +73,7 @@ export default function HiringPipelineAuditTable({
                     </p>
                   </td>
                   <td className="px-3 py-3">
-                    <span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-semibold capitalize ${statusStyles[item.status] || 'bg-slate-100 text-slate-700'}`}>
+                    <span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-semibold capitalize ${statusStyles[item.status]}`}>
                       {statusLabel(item)}
                     </span>
                   </td>

@@ -4,16 +4,18 @@ import { getAdminDashboardData } from '@/actions/adminActions';
 import { getHiringPipelineAudit } from '@/actions/pipelineActions';
 import AdminDashboardClient from '@/components/admin/AdminDashboardClient';
 import HiringPipelineAuditTable from '@/components/admin/HiringPipelineAuditTable';
+import { getLatestNewsWidgetItems } from '@/lib/newsServer';
 
 async function LiveAdminConsole() {
   await connection();
-  const [data, pipelineAudit] = await Promise.all([
+  const pipelineAudit = await getHiringPipelineAudit();
+  const [data, latestNews] = await Promise.all([
     getAdminDashboardData(),
-    getHiringPipelineAudit(),
+    getLatestNewsWidgetItems(),
   ]);
   return (
     <>
-      <AdminDashboardClient initialData={data} />
+      <AdminDashboardClient initialData={data} latestNews={latestNews} />
       <HiringPipelineAuditTable items={pipelineAudit} />
     </>
   );

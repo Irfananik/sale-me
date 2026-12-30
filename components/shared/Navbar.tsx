@@ -11,6 +11,7 @@ import {
   Menu,
   X,
   Settings2,
+  Newspaper,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { signOut, useSession } from '@/lib/auth-client';
@@ -26,6 +27,12 @@ export default function Navbar() {
   const { t, setLocale, setTheme } = useThemeLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [newsReadState, setNewsReadState] = useState<{
+    pathname: string | null;
+    unread: boolean;
+  } | null>(null);
+  const hasUnreadNews =
+    newsReadState?.pathname === pathname && newsReadState.unread;
 
   const user = session?.user as
     | {
@@ -50,17 +57,76 @@ export default function Navbar() {
     }
   }, [setLocale, setTheme, user?.preferredLocale, user?.preferredTheme]);
 
+  useEffect(() => {
+    let isCurrent = true;
+    const checkLatestNews = async () => {
+      try {
+        const response = await fetch('/api/news/latest-meta', {
+          cache: 'no-store',
+        });
+        if (!isCurrent) return;
+        if (!response.ok) {
+          throw new Error(`Latest news request failed with status ${response.status}.`);
+        }
+        const result: unknown = await response.json();
+        if (!isCurrent) return;
+        if (
+          typeof result !== 'object' ||
+          result === null ||
+          !('latestCreatedAt' in result) ||
+          (typeof result.latestCreatedAt !== 'string' &&
+            result.latestCreatedAt !== null)
+        ) {
+          throw new Error('Latest news response was invalid.');
+        }
+
+        const latestCreatedAt = result.latestCreatedAt;
+        if (!latestCreatedAt) {
+          setNewsReadState({ pathname, unread: false });
+          return;
+        }
+        const latestTime = Date.parse(latestCreatedAt);
+        if (!Number.isFinite(latestTime)) {
+          throw new Error('Latest news timestamp was invalid.');
+        }
+
+        if (pathname === '/news') {
+          window.localStorage.setItem('sale_me_last_seen_news_at', latestCreatedAt);
+          setNewsReadState({ pathname, unread: false });
+          return;
+        }
+
+        const lastSeen = window.localStorage.getItem('sale_me_last_seen_news_at');
+        const lastSeenTime = lastSeen ? Date.parse(lastSeen) : Number.NaN;
+        setNewsReadState({
+          pathname,
+          unread: !Number.isFinite(lastSeenTime) || latestTime > lastSeenTime,
+        });
+      } catch (error) {
+        console.error('Unable to check latest platform news.', error);
+      }
+    };
+
+    void checkLatestNews();
+    const intervalId = window.setInterval(() => void checkLatestNews(), 60_000);
+    return () => {
+      isCurrent = false;
+      window.clearInterval(intervalId);
+    };
+  }, [pathname]);
+
   const role = (session?.user as { role?: string } | undefined)?.role;
+  const newsFeedItem = { href: '/news', label: 'News Feed', icon: Newspaper };
   const navItems = isPending
     ? []
     : !session?.user
-      ? [{ href: '/', label: t('nav.talentHub'), icon: Briefcase }]
+      ? [{ href: '/', label: t('nav.talentHub'), icon: Briefcase }, newsFeedItem]
       : role === 'candidate'
-        ? [{ href: '/candidate', label: t('nav.myProfile'), icon: UserCheck }]
+        ? [{ href: '/candidate', label: t('nav.myProfile'), icon: UserCheck }, newsFeedItem]
         : role === 'recruiter'
-          ? [{ href: '/', label: t('nav.talentHub'), icon: Briefcase }]
+          ? [{ href: '/', label: t('nav.talentHub'), icon: Briefcase }, newsFeedItem]
           : role === 'admin'
-            ? [{ href: '/admin', label: t('nav.admin'), icon: ShieldCheck }]
+            ? [{ href: '/admin', label: t('nav.admin'), icon: ShieldCheck }, newsFeedItem]
             : [];
 
   const handleSignOut = async () => {
@@ -107,10 +173,15 @@ export default function Navbar() {
             const Icon = item.icon;
             const isActive =
               item.href === '/' ? pathname === '/' : pathname?.startsWith(item.href);
+            const showUnreadDot =
+              item.href === '/news' && hasUnreadNews && pathname !== '/news';
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                aria-label={
+                  showUnreadDot ? `${item.label} (unread updates)` : item.label
+                }
                 className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
                   isActive
                     ? 'bg-gradient-to-r from-orange-50 to-violet-50 text-violet-700'
@@ -119,6 +190,12 @@ export default function Navbar() {
               >
                 <Icon className="h-4 w-4" />
                 {item.label}
+                {showUnreadDot && (
+                  <span className="relative ml-0.5 flex h-2.5 w-2.5" aria-hidden="true">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-60" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -230,11 +307,16 @@ export default function Navbar() {
               const Icon = item.icon;
               const isActive =
                 item.href === '/' ? pathname === '/' : pathname?.startsWith(item.href);
+              const showUnreadDot =
+                item.href === '/news' && hasUnreadNews && pathname !== '/news';
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileOpen(false)}
+                  aria-label={
+                    showUnreadDot ? `${item.label} (unread updates)` : item.label
+                  }
                   className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
                     isActive
                       ? 'bg-gradient-to-r from-orange-50 to-violet-50 text-violet-700'
@@ -243,6 +325,12 @@ export default function Navbar() {
                 >
                   <Icon className="h-4 w-4" />
                   {item.label}
+                  {showUnreadDot && (
+                    <span className="relative ml-0.5 flex h-2.5 w-2.5" aria-hidden="true">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-60" />
+                      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
+                    </span>
+                  )}
                 </Link>
               );
             })}

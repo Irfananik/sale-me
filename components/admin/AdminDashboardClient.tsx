@@ -1,10 +1,12 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Activity,
+  BadgeCheck,
   Ban,
   CheckCircle2,
   Clock3,
@@ -13,8 +15,8 @@ import {
   LifeBuoy,
   Loader2,
   Mail,
-  Megaphone,
   MessageSquareText,
+  Newspaper,
   Search,
   Send,
   ShieldCheck,
@@ -26,7 +28,6 @@ import {
 import {
   adminDeleteFeedbackNote,
   adminDeleteInvitationBothSides,
-  deletePlatformAnnouncement,
   adminDeleteUserAccount,
   markAdminMessagesRead,
   replyToAdminMessage,
@@ -34,14 +35,16 @@ import {
   sendAdminMessageToUser,
   toggleCandidateAdminVerified,
   toggleCandidateProfileVisibility,
-  toggleRecruiterAdminVerified,
-  sendPlatformAnnouncement,
+  setRecruiterAdminVerified,
   updateAdminProfile,
   updateAdminMessageStatus,
   updateUserAccountStatus,
+  updateUserRole,
   verifyAndCreateAdmin,
 } from '@/actions/adminActions';
 import ConfirmActionModal from '@/components/shared/ConfirmActionModal';
+import LatestNewsWidget from '@/components/shared/LatestNewsWidget';
+import UserPublicProfileModal from '@/components/news/UserPublicProfileModal';
 import { authClient } from '@/lib/auth-client';
 import PublicIdTag from '@/components/ui/PublicIdTag';
 import LocalizedText from '@/components/shared/LocalizedText';
@@ -55,7 +58,6 @@ import type {
   AdminInvitationOverviewItem,
   AdminMessageThreadItem,
   AdminRosterItem,
-  PlatformAnnouncementItem,
   UserRole,
 } from '@/types';
 import type {
@@ -64,9 +66,11 @@ import type {
   AdminFeedbackRow,
   ManagedUserRow,
 } from '@/types/admin';
+import type { LatestNewsItem } from '@/types/news';
 
 type PendingAction =
   | { type: 'status'; user: ManagedUserRow; nextStatus: AccountStatus }
+  | { type: 'role'; user: ManagedUserRow; nextRole: 'candidate' | 'recruiter' }
   | { type: 'delete-user'; user: ManagedUserRow }
   | { type: 'feedback'; comment: AdminFeedbackRow }
   | { type: 'invitation'; invitation: AdminInvitationOverviewItem }
@@ -132,8 +136,10 @@ function csvEscape(value: string): string {
 
 export default function AdminDashboardClient({
   initialData,
+  latestNews,
 }: {
   initialData: AdminDashboardData;
+  latestNews: LatestNewsItem[];
 }) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -141,11 +147,12 @@ export default function AdminDashboardClient({
     currentAdmin,
     adminRoster,
     users,
+    accountMetrics,
+    pipelineStatusMetrics,
     invitations,
     comments,
     activities,
     messageThreads,
-    announcements,
   } =
     initialData;
   const [searchQuery, setSearchQuery] = useState('');
@@ -162,6 +169,7 @@ export default function AdminDashboardClient({
     type: 'success' | 'error';
   } | null>(null);
   const [showProfileEditor, setShowProfileEditor] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [profileName, setProfileName] = useState(currentAdmin.fullName);
   const [profileJobTitle, setProfileJobTitle] = useState(currentAdmin.jobTitle);
   const [profileBio, setProfileBio] = useState(currentAdmin.bio);
@@ -185,17 +193,6 @@ export default function AdminDashboardClient({
   const [selectedThreadId, setSelectedThreadId] = useState(messageThreads[0]?.id ?? '');
   const [threadReply, setThreadReply] = useState('');
   const [replyPending, setReplyPending] = useState(false);
-  const [announcementTitle, setAnnouncementTitle] = useState('');
-  const [announcementMessage, setAnnouncementMessage] = useState('');
-  const [announcementAudience, setAnnouncementAudience] =
-    useState<PlatformAnnouncementItem['audience']>('all');
-  const [announcementSeverity, setAnnouncementSeverity] =
-    useState<PlatformAnnouncementItem['severity']>('info');
-  const [announcementPending, setAnnouncementPending] = useState(false);
-  const [announcementError, setAnnouncementError] = useState<string | null>(null);
-  const [announcementToDelete, setAnnouncementToDelete] =
-    useState<PlatformAnnouncementItem | null>(null);
-  const [announcementDeletePending, setAnnouncementDeletePending] = useState(false);
   const [statusPendingThreadId, setStatusPendingThreadId] = useState<string | null>(null);
 
   const accounts = useMemo<ManagedUserRow[]>(
@@ -259,10 +256,6 @@ export default function AdminDashboardClient({
     messageThreads.find((thread) => thread.id === selectedThreadId) ??
     messageThreads[0];
   const unreadThreadCount = messageThreads.filter((thread) => !thread.isReadByAdmin).length;
-  const activeCount = users.filter((user) => user.status === 'active').length;
-  const pendingCount = users.filter((user) => user.status === 'pending_approval').length;
-  const suspendedCount = users.filter((user) => user.status === 'suspended').length;
-
   useEffect(() => {
     if (unreadThreadCount === 0) return;
     void markAdminMessagesRead('admin').then((result) => {
@@ -288,7 +281,10 @@ export default function AdminDashboardClient({
   const handleRecruiterVerificationToggle = async (user: ManagedUserRow) => {
     setRecruiterVerificationPendingId(user.id);
     try {
-      const result = await toggleRecruiterAdminVerified(user.id);
+      const result = await setRecruiterAdminVerified(
+        user.id,
+        !user.isRecruiterVerified
+      );
       if (!result.success) {
         setVerificationToast({
           message: result.error || 'Unable to update recruiter verification.',
@@ -321,7 +317,9 @@ export default function AdminDashboardClient({
       const result =
         pendingAction.type === 'status'
           ? await updateUserAccountStatus(pendingAction.user.id, pendingAction.nextStatus)
-          : pendingAction.type === 'delete-user'
+          : pendingAction.type === 'role'
+            ? await updateUserRole(pendingAction.user.id, pendingAction.nextRole)
+            : pendingAction.type === 'delete-user'
             ? await adminDeleteUserAccount(pendingAction.user.id)
             : pendingAction.type === 'feedback'
               ? await adminDeleteFeedbackNote(pendingAction.comment.id)
@@ -524,54 +522,6 @@ export default function AdminDashboardClient({
     }
   };
 
-  const sendBroadcast = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setAnnouncementPending(true);
-    setAnnouncementError(null);
-    try {
-      const result = await sendPlatformAnnouncement({
-        title: announcementTitle,
-        message: announcementMessage,
-        audience: announcementAudience,
-        severity: announcementSeverity,
-      });
-      if (!result.success) {
-        setAnnouncementError(result.error || 'Unable to send the announcement.');
-        return;
-      }
-      setAnnouncementTitle('');
-      setAnnouncementMessage('');
-      router.refresh();
-    } catch (error) {
-      setAnnouncementError(
-        error instanceof Error ? error.message : 'Unable to send the announcement.'
-      );
-    } finally {
-      setAnnouncementPending(false);
-    }
-  };
-
-  const confirmAnnouncementDelete = async () => {
-    if (!announcementToDelete) return;
-    setAnnouncementDeletePending(true);
-    setAnnouncementError(null);
-    try {
-      const result = await deletePlatformAnnouncement(announcementToDelete.id);
-      if (!result.success) {
-        setAnnouncementError(result.error || 'Unable to delete the announcement.');
-        return;
-      }
-      setAnnouncementToDelete(null);
-      router.refresh();
-    } catch (error) {
-      setAnnouncementError(
-        error instanceof Error ? error.message : 'Unable to delete the announcement.'
-      );
-    } finally {
-      setAnnouncementDeletePending(false);
-    }
-  };
-
   const toggleReportStatus = async (thread: AdminMessageThreadItem) => {
     setStatusPendingThreadId(thread.id);
     setActionError(null);
@@ -602,11 +552,15 @@ export default function AdminDashboardClient({
   };
 
   const metricCards = [
-    { label: 'Total accounts', value: users.length, icon: Users, tone: 'indigo' },
-    { label: 'Active accounts', value: activeCount, icon: UserCheck, tone: 'emerald' },
-    { label: 'Awaiting review', value: pendingCount, icon: Clock3, tone: 'amber' },
-    { label: 'Suspended', value: suspendedCount, icon: Ban, tone: 'rose' },
+    { label: 'Total accounts', value: accountMetrics.totalAccounts, icon: Users, tone: 'indigo' },
+    { label: 'Active accounts', value: accountMetrics.activeAccounts, icon: UserCheck, tone: 'emerald' },
+    { label: 'Awaiting review', value: accountMetrics.pendingAccounts, icon: Clock3, tone: 'amber' },
+    { label: 'Suspended', value: accountMetrics.suspendedAccounts, icon: Ban, tone: 'rose' },
   ] as const;
+  const pipelineCount = pipelineStatusMetrics.reduce(
+    (total, item) => total + item.count,
+    0
+  );
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
@@ -618,16 +572,37 @@ export default function AdminDashboardClient({
               <ShieldCheck className="h-4 w-4" />
               <LocalizedText messageKey="dashboard.admin" />
             </div>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">
-              {currentAdmin.fullName}
-            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setProfileUserId(currentAdmin.userId)}
+                className="text-left text-2xl font-bold tracking-tight text-slate-950 hover:underline"
+              >
+                {currentAdmin.fullName}
+              </button>
+              <span title="Verified Official">
+                <BadgeCheck
+                  className="h-5 w-5 text-indigo-600"
+                  aria-label="Verified Official"
+                />
+              </span>
+              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold tracking-wide text-indigo-700">
+                ADMIN
+              </span>
+            </div>
             <PublicIdTag publicId={currentAdmin.publicId} />
-            <p className="text-sm text-slate-600">
-              {currentAdmin.email} · {currentAdmin.jobTitle}
-            </p>
+            <p className="text-sm font-medium text-slate-600">{currentAdmin.jobTitle}</p>
+            <p className="text-xs text-slate-500">{currentAdmin.email}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Link
+            href="/news"
+            className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50"
+          >
+            <Newspaper className="h-3.5 w-3.5" />
+            News Feed
+          </Link>
           <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-700">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
             Live MongoDB
@@ -685,6 +660,77 @@ export default function AdminDashboardClient({
         })}
       </section>
 
+      <section className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.8fr)]">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Link
+            href="/news"
+            className="rounded-xl border border-indigo-100 bg-white p-4 shadow-xs transition hover:border-indigo-300 hover:bg-indigo-50/40"
+          >
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <Newspaper className="h-4 w-4 text-indigo-600" />
+              News Feed Management
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              Compose, edit, and remove official posts with rich formatting and automatic image compression.
+            </p>
+            <span className="mt-3 inline-flex text-xs font-semibold text-indigo-700">
+              Open news composer →
+            </span>
+          </Link>
+          <Link
+            href="#user-management"
+            className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-indigo-200 hover:bg-indigo-50/30"
+          >
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <Users className="h-4 w-4 text-indigo-600" />
+              User &amp; Role Moderation
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              Review account roles, access status, profile visibility, and verification.
+            </p>
+            <span className="mt-3 inline-flex text-xs font-semibold text-indigo-700">
+              Manage accounts →
+            </span>
+          </Link>
+          <section
+            id="platform-oversight"
+            className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:col-span-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Platform &amp; Pipeline Oversight
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Live MongoDB pipeline status aggregation · {pipelineCount} total pipelines
+                </p>
+              </div>
+              <Link
+                href="#pipeline-audit"
+                className="text-xs font-semibold text-indigo-700 hover:underline"
+              >
+                Open pipeline audit →
+              </Link>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {pipelineStatusMetrics.length ? (
+                pipelineStatusMetrics.map((item) => (
+                  <span
+                    key={item.status}
+                    className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold capitalize text-slate-600"
+                  >
+                    {item.status.replaceAll('_', ' ')} · {item.count}
+                  </span>
+                ))
+              ) : (
+                <span className="text-xs text-slate-500">No pipeline activity yet.</span>
+              )}
+            </div>
+          </section>
+        </div>
+        <LatestNewsWidget items={latestNews} />
+      </section>
+
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -701,10 +747,29 @@ export default function AdminDashboardClient({
               <article key={admin.userId} className="flex items-center gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3">
                 <Avatar name={admin.fullName} src={admin.avatarUrl} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-slate-900">{admin.fullName}</p>
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setProfileUserId(admin.userId)}
+                      className="truncate text-left text-sm font-semibold text-slate-900 hover:underline"
+                    >
+                      {admin.fullName}
+                    </button>
+                    <span title="Verified Official">
+                      <BadgeCheck
+                        className="h-3.5 w-3.5 text-indigo-600"
+                        aria-label="Verified Official"
+                      />
+                    </span>
+                    <span className="rounded-full bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700">
+                      ADMIN
+                    </span>
+                  </div>
                   <PublicIdTag publicId={admin.publicId} />
                   <p className="truncate text-xs text-slate-500">{admin.email}</p>
-                  <p className="mt-1 truncate text-[11px] text-slate-500">{admin.jobTitle}</p>
+                  <p className="mt-1 truncate text-[11px] text-slate-500">
+                    {admin.jobTitle || 'Platform Administrator'}
+                  </p>
                 </div>
                 <span className={`rounded-full px-2 py-1 text-[10px] font-semibold capitalize ring-1 ring-inset ${statusStyles[admin.status]}`}>
                   {displayStatus(admin.status)}
@@ -791,7 +856,10 @@ export default function AdminDashboardClient({
         )}
       </section>
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+      <section
+        id="user-management"
+        className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
+      >
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
@@ -874,7 +942,13 @@ export default function AdminDashboardClient({
                     <div className="flex items-center gap-3">
                       <Avatar name={user.name} src={user.avatarUrl} size={36} />
                       <div className="min-w-0">
-                        <p className="truncate font-semibold text-slate-900">{user.name || 'Unnamed member'}</p>
+                        <button
+                          type="button"
+                          onClick={() => setProfileUserId(user.id)}
+                          className="block max-w-full truncate text-left font-semibold text-slate-900 hover:underline"
+                        >
+                          {user.name || 'Unnamed member'}
+                        </button>
                         <PublicIdTag publicId={user.publicId} />
                         <p className="mt-0.5 truncate text-xs text-slate-500">{user.email}</p>
                       </div>
@@ -968,6 +1042,21 @@ export default function AdminDashboardClient({
                           Message
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          askForConfirmation({
+                            type: 'role',
+                            user,
+                            nextRole:
+                              user.role === 'candidate' ? 'recruiter' : 'candidate',
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <UserCheck className="h-3.5 w-3.5" />
+                        Switch to {user.role === 'candidate' ? 'recruiter' : 'candidate'}
+                      </button>
                       {user.status !== 'active' && (
                         <button
                           type="button"
@@ -1136,122 +1225,6 @@ export default function AdminDashboardClient({
               {unreadThreadCount} unread
             </span>
           </header>
-          <div className="space-y-4 border-b border-slate-100 p-4">
-            <form onSubmit={sendBroadcast} className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Megaphone className="h-4 w-4 text-indigo-600" />
-                <h3 className="text-sm font-semibold text-slate-900">Broadcast Announcement</h3>
-              </div>
-              {announcementError && (
-                <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                  {announcementError}
-                </p>
-              )}
-              {actionError && (
-                <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                  {actionError}
-                </p>
-              )}
-              <div className="grid gap-2 sm:grid-cols-3">
-                <label className="text-xs font-medium text-slate-600 sm:col-span-3">
-                  Title
-                  <input
-                    required
-                    maxLength={160}
-                    value={announcementTitle}
-                    onChange={(event) => setAnnouncementTitle(event.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
-                  />
-                </label>
-                <label className="text-xs font-medium text-slate-600">
-                  Audience
-                  <select
-                    value={announcementAudience}
-                    onChange={(event) =>
-                      setAnnouncementAudience(event.target.value as PlatformAnnouncementItem['audience'])
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-                  >
-                    <option value="all">All Users</option>
-                    <option value="candidate">Candidates Only</option>
-                    <option value="recruiter">Recruiters Only</option>
-                  </select>
-                </label>
-                <label className="text-xs font-medium text-slate-600">
-                  Priority
-                  <select
-                    value={announcementSeverity}
-                    onChange={(event) =>
-                      setAnnouncementSeverity(event.target.value as PlatformAnnouncementItem['severity'])
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-                  >
-                    <option value="info">Info</option>
-                    <option value="warning">Warning</option>
-                    <option value="urgent">Urgent</option>
-                  </select>
-                </label>
-                <div className="flex items-end">
-                  <button
-                    type="submit"
-                    disabled={announcementPending || !announcementTitle.trim() || !announcementMessage.trim()}
-                    className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {announcementPending ? 'Sending...' : 'Send Broadcast'}
-                  </button>
-                </div>
-                <label className="text-xs font-medium text-slate-600 sm:col-span-3">
-                  Message
-                  <textarea
-                    required
-                    maxLength={4000}
-                    rows={3}
-                    value={announcementMessage}
-                    onChange={(event) => setAnnouncementMessage(event.target.value)}
-                    className="mt-1 w-full resize-y rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
-                  />
-                </label>
-              </div>
-            </form>
-
-            <div>
-              <h3 className="text-xs font-semibold text-slate-700">Active announcements</h3>
-              <div className="mt-2 max-h-[240px] space-y-2 overflow-y-auto pr-1">
-                {announcements.map((announcement) => (
-                  <article
-                    key={announcement.id}
-                    className="flex items-start justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-xs font-semibold text-slate-900">{announcement.title}</p>
-                        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium capitalize text-slate-600">
-                          {announcement.audience} · {announcement.severity}
-                        </span>
-                      </div>
-                      <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{announcement.message}</p>
-                      <time className="mt-1 block text-[10px] text-slate-400">
-                        {formatProfessionalDateTime(announcement.createdAt)}
-                      </time>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setAnnouncementToDelete(announcement)}
-                      aria-label={`Delete announcement ${announcement.title}`}
-                      className="shrink-0 rounded-md p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </article>
-                ))}
-                {!announcements.length && (
-                  <p className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-500">
-                    No active announcements.
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
           {selectedThread ? (
             <div className="grid h-[440px] min-h-0 grid-rows-[minmax(0,140px)_minmax(0,1fr)] md:grid-rows-1 md:grid-cols-[minmax(170px,0.65fr)_minmax(0,1.35fr)]">
               <nav aria-label="Admin support threads" className="min-h-0 overflow-y-auto border-b border-slate-100 p-3 md:border-r md:border-b-0">
@@ -1522,7 +1495,9 @@ export default function AdminDashboardClient({
         title={
           pendingAction?.type === 'status'
             ? pendingAction.nextStatus === 'active' ? 'Approve account?' : 'Suspend account?'
-            : pendingAction?.type === 'delete-user'
+            : pendingAction?.type === 'role'
+              ? 'Change account role?'
+              : pendingAction?.type === 'delete-user'
               ? 'Delete account?'
               : pendingAction?.type === 'feedback'
                 ? 'Remove feedback?'
@@ -1535,7 +1510,9 @@ export default function AdminDashboardClient({
         description={
           pendingAction?.type === 'status'
             ? `${pendingAction.nextStatus === 'active' ? 'Activate' : 'Suspend'} ${pendingAction.user.name}'s account?`
-            : pendingAction?.type === 'delete-user'
+            : pendingAction?.type === 'role'
+              ? `Change ${pendingAction.user.name}'s role from ${pendingAction.user.role} to ${pendingAction.nextRole}? The account will use the new role workspace after it refreshes.`
+              : pendingAction?.type === 'delete-user'
               ? `Permanently delete ${pendingAction.user.name}'s account and profile? This cannot be undone.`
               : pendingAction?.type === 'feedback'
                 ? `Permanently remove feedback from ${pendingAction.comment.recruiterName}?`
@@ -1548,7 +1525,9 @@ export default function AdminDashboardClient({
         confirmLabel={
           pendingAction?.type === 'status'
             ? pendingAction.nextStatus === 'active' ? 'Approve' : 'Suspend'
-            : pendingAction?.type === 'delete-user'
+            : pendingAction?.type === 'role'
+              ? 'Change Role'
+              : pendingAction?.type === 'delete-user'
               ? 'Delete Account'
               : pendingAction?.type === 'feedback'
                 ? 'Remove Feedback'
@@ -1561,7 +1540,7 @@ export default function AdminDashboardClient({
         variant={
           pendingAction?.type === 'status' && pendingAction.nextStatus === 'active'
             ? 'primary'
-            : pendingAction?.type === 'verified'
+            : pendingAction?.type === 'role' || pendingAction?.type === 'verified'
               ? 'primary'
               : 'danger'
         }
@@ -1569,19 +1548,9 @@ export default function AdminDashboardClient({
         onConfirm={confirmPendingAction}
         onCancel={() => setPendingAction(null)}
       />
-      <ConfirmActionModal
-        isOpen={announcementToDelete !== null}
-        title="Delete announcement?"
-        description={
-          announcementToDelete
-            ? `Permanently remove "${announcementToDelete.title}" for all users?`
-            : ''
-        }
-        confirmLabel="Delete Announcement"
-        variant="danger"
-        isLoading={announcementDeletePending}
-        onConfirm={confirmAnnouncementDelete}
-        onCancel={() => setAnnouncementToDelete(null)}
+      <UserPublicProfileModal
+        userId={profileUserId}
+        onClose={() => setProfileUserId(null)}
       />
     </div>
   );

@@ -4,9 +4,20 @@ import type {
   AdminMessageThreadItem,
   AdminProfileItem,
   AdminRosterItem,
-  PlatformAnnouncementItem,
   UserRole,
 } from '@/types';
+
+export interface AdminAccountMetrics {
+  totalAccounts: number;
+  activeAccounts: number;
+  pendingAccounts: number;
+  suspendedAccounts: number;
+}
+
+export interface AdminPipelineStatusMetric {
+  status: string;
+  count: number;
+}
 
 export interface ManagedUserRow {
   id: string;
@@ -47,9 +58,10 @@ export interface AdminDashboardData {
   currentAdmin: AdminProfileItem;
   adminRoster: AdminRosterItem[];
   users: ManagedUserRow[];
+  accountMetrics: AdminAccountMetrics;
+  pipelineStatusMetrics: AdminPipelineStatusMetric[];
   invitations: AdminInvitationOverviewItem[];
   comments: AdminFeedbackRow[];
   messageThreads: AdminMessageThreadItem[];
-  announcements: PlatformAnnouncementItem[];
   activities: AdminActivityRow[];
 }

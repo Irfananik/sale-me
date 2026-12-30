@@ -19,6 +19,8 @@ import { authClient } from '@/lib/auth-client';
 import type { RecruiterProfileData } from '@/types';
 import type { RecruiterLeftSidebarCounts } from '@/actions/recruiterActions';
 import PublicIdTag from '@/components/ui/PublicIdTag';
+import LatestNewsWidget from '@/components/shared/LatestNewsWidget';
+import type { LatestNewsItem } from '@/types/news';
 
 const SIDEBAR_SCROLL_CLASSES =
   'space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:self-start lg:pr-1';
@@ -27,6 +29,7 @@ interface RecruiterRightSidebarProps {
   stats?: RecruiterRightSidebarStats;
   totalCandidates?: number;
   onSelectSkill?: (skill: string) => void;
+  latestNews?: LatestNewsItem[];
 }
 
 export function RecruiterLeftSidebar({
@@ -226,6 +229,7 @@ export function RecruiterRightSidebar({
   stats,
   totalCandidates = 0,
   onSelectSkill,
+  latestNews = [],
 }: RecruiterRightSidebarProps) {
   const total = stats?.totalCandidates ?? totalCandidates;
   const activeCount = stats?.activelyLookingCount ?? 0;
@@ -309,6 +313,8 @@ export function RecruiterRightSidebar({
           <p className="mt-2 text-xs text-slate-500">No skills indexed yet.</p>
         )}
       </div>
+
+      <LatestNewsWidget items={latestNews} />
     </aside>
   );
 }

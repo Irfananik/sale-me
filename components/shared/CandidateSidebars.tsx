@@ -18,6 +18,8 @@ import {
 import { CandidateProfileData } from '@/types';
 import { CandidateRightSidebarStats } from '@/actions/candidateActions';
 import PublicIdTag from '@/components/ui/PublicIdTag';
+import LatestNewsWidget from '@/components/shared/LatestNewsWidget';
+import type { LatestNewsItem } from '@/types/news';
 
 interface CandidateLeftSidebarProps {
   candidate?: CandidateProfileData | null;
@@ -28,6 +30,7 @@ interface CandidateLeftSidebarProps {
 
 interface CandidateRightSidebarProps {
   stats?: CandidateRightSidebarStats | null;
+  latestNews?: LatestNewsItem[];
 }
 
 const SIDEBAR_SCROLL_CLASSES =
@@ -190,7 +193,10 @@ export function CandidateLeftSidebar({
   );
 }
 
-export function CandidateRightSidebar({ stats }: CandidateRightSidebarProps) {
+export function CandidateRightSidebar({
+  stats,
+  latestNews = [],
+}: CandidateRightSidebarProps) {
   const score = stats?.completenessScore ?? 0;
   const missingFields = stats?.missingFields ?? [];
   const actionablePipelines = stats?.actionablePipelineCount ?? 0;
@@ -312,6 +318,8 @@ export function CandidateRightSidebar({ stats }: CandidateRightSidebarProps) {
           <p className="mt-2 text-xs text-slate-500">No skills indexed yet.</p>
         )}
       </div>
+
+      <LatestNewsWidget items={latestNews} />
     </aside>
   );
 }

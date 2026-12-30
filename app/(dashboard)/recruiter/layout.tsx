@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import {
   getActiveRecruiterProfile,
@@ -11,8 +12,10 @@ import {
 } from '@/components/shared/RecruiterSidebars';
 import { requireRoleSession } from '@/lib/authGuard';
 import { getUnreadAdminMessagesCount } from '@/actions/supportActions';
+import { getLatestNewsWidgetItems } from '@/lib/newsServer';
 
 async function RecruiterShell({ children }: { children: ReactNode }) {
+  await connection();
   await requireRoleSession(['recruiter'], { allowPendingRecruiter: true });
 
   const recruiterProfile = await getActiveRecruiterProfile();
@@ -20,10 +23,11 @@ async function RecruiterShell({ children }: { children: ReactNode }) {
     redirect('/login');
   }
 
-  const [rightStats, leftCounts, supportBadgeCount] = await Promise.all([
+  const [rightStats, leftCounts, supportBadgeCount, latestNews] = await Promise.all([
     getRecruiterRightSidebarStats(),
     getRecruiterLeftSidebarCounts(),
     getUnreadAdminMessagesCount(),
+    getLatestNewsWidgetItems(),
   ]);
 
   return (
@@ -38,7 +42,7 @@ async function RecruiterShell({ children }: { children: ReactNode }) {
         </div>
         <main className="min-w-0 space-y-6 lg:col-span-6">{children}</main>
         <div className="lg:col-span-3">
-          <RecruiterRightSidebar stats={rightStats} />
+          <RecruiterRightSidebar stats={rightStats} latestNews={latestNews} />
         </div>
       </div>
     </div>

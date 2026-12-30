@@ -8,7 +8,6 @@ import {
   Briefcase,
   GraduationCap,
   PencilLine,
-  CalendarClock,
 } from 'lucide-react';
 import { getCandidateDashboardData } from '@/actions/candidateActions';
 import { getCareerFunnelData, getMyHiringPipelines } from '@/actions/pipelineActions';
@@ -19,7 +18,6 @@ import PublicIdTag from '@/components/ui/PublicIdTag';
 import CandidateProfileInsight from '@/components/candidate/CandidateProfileInsight';
 import CandidatePipelineList from '@/components/candidate/CandidatePipelineList';
 import { ACTIVE_PIPELINE_STATUSES } from '@/lib/pipelineStatus';
-import { formatProfessionalDateTime } from '@/lib/formatDateTime';
 
 const AVAILABILITY_LABELS: Record<string, { label: string; badge: string }> = {
   actively_looking: {
@@ -62,37 +60,6 @@ async function LiveCandidateOverview() {
   const activePipelineCount = pipelineItems.filter((pipeline) =>
     ACTIVE_PIPELINE_STATUSES.includes(pipeline.status)
   ).length;
-  const pendingOffer = pipelineItems.find((pipeline) => pipeline.status === 'offer_sent');
-  const nextSlot = pipelineItems
-    .flatMap((pipeline) => {
-      if (
-        pipeline.selectedSlot &&
-        ['slot_selected', 'interview_scheduled'].includes(pipeline.status)
-      ) {
-        return [{
-          pipeline,
-          startAt: pipeline.selectedSlot.startAt,
-          slotType:
-            pipeline.status === 'interview_scheduled' || pipeline.track === 'direct_interview'
-              ? 'Interview'
-              : 'Assessment',
-        }];
-      }
-      if (!['invited', 'interview_slots_proposed'].includes(pipeline.status)) {
-        return [];
-      }
-      return pipeline.proposedSlots
-        .filter((slot) => !slot.isBooked)
-        .map((slot) => ({
-          pipeline,
-          startAt: slot.startAt,
-          slotType:
-            pipeline.status === 'interview_slots_proposed' || pipeline.track === 'direct_interview'
-              ? 'Interview'
-              : 'Assessment',
-        }));
-    })
-    .sort((left, right) => left.startAt.localeCompare(right.startAt))[0];
   const availability =
     AVAILABILITY_LABELS[candidate.availability] ||
     AVAILABILITY_LABELS.actively_looking;
@@ -231,43 +198,6 @@ async function LiveCandidateOverview() {
             pipelines={pipelineItems}
             compact
           />
-          <section className="rounded-2xl border border-indigo-100 bg-white p-5 shadow-xs">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <div>
-                <div className="flex items-center gap-2">
-                  <CalendarClock className="h-4 w-4 text-indigo-600" />
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Active Pipeline &amp; Next Steps
-                  </h2>
-                </div>
-                {pendingOffer ? (
-                  <p className="mt-2 text-xs text-slate-600">
-                    Pending offer from <strong>{pendingOffer.companyName}</strong> for{' '}
-                    {pendingOffer.roleTitle}. Review and respond to your offer.
-                  </p>
-                ) : nextSlot ? (
-                  <p className="mt-2 text-xs text-slate-600">
-                    Next {nextSlot.slotType.toLowerCase()} with{' '}
-                    <strong>{nextSlot.pipeline.companyName}</strong> for{' '}
-                    {nextSlot.pipeline.roleTitle}:{' '}
-                    {formatProfessionalDateTime(nextSlot.startAt)}.
-                  </p>
-                ) : (
-                  <p className="mt-2 text-xs text-slate-500">
-                    {activePipelineCount > 0
-                      ? `${activePipelineCount} active ${activePipelineCount === 1 ? 'opportunity' : 'opportunities'} in your hiring pipeline.`
-                      : 'No upcoming assessment or interview slots, or pending offers.'}
-                  </p>
-                )}
-              </div>
-              <Link
-                href="#hiring-pipelines"
-                className="inline-flex shrink-0 items-center justify-center rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
-                View Hiring Pipeline
-              </Link>
-            </div>
-          </section>
           <div id="hiring-pipelines" className="scroll-mt-24">
             <CandidatePipelineList pipelines={pipelineItems} />
           </div>

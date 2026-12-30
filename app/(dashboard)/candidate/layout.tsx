@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import {
   getCandidateLeftSidebarCounts,
@@ -11,8 +12,10 @@ import {
 } from '@/components/shared/CandidateSidebars';
 import { requireRoleSession } from '@/lib/authGuard';
 import { getUnreadAdminMessagesCount } from '@/actions/supportActions';
+import { getLatestNewsWidgetItems } from '@/lib/newsServer';
 
 async function CandidateShell({ children }: { children: ReactNode }) {
+  await connection();
   await requireRoleSession(['candidate']);
 
   const candidate = await getActiveCandidateProfile();
@@ -20,10 +23,11 @@ async function CandidateShell({ children }: { children: ReactNode }) {
     redirect('/login');
   }
 
-  const [rightStats, leftCounts, supportBadgeCount] = await Promise.all([
+  const [rightStats, leftCounts, supportBadgeCount, latestNews] = await Promise.all([
     getCandidateRightSidebarStats(candidate),
     getCandidateLeftSidebarCounts(candidate),
     getUnreadAdminMessagesCount(),
+    getLatestNewsWidgetItems(),
   ]);
 
   return (
@@ -38,7 +42,7 @@ async function CandidateShell({ children }: { children: ReactNode }) {
         </div>
         <main className="min-w-0 space-y-6 lg:col-span-6">{children}</main>
         <div className="lg:col-span-3">
-          <CandidateRightSidebar stats={rightStats} />
+          <CandidateRightSidebar stats={rightStats} latestNews={latestNews} />
         </div>
       </div>
     </div>
