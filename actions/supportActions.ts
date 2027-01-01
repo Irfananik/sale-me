@@ -9,6 +9,7 @@ import { connectDB } from '@/lib/db';
 import { AdminMessage } from '@/models/AdminMessage';
 import { PlatformAnnouncement } from '@/models/PlatformAnnouncement';
 import { sendUrgentSupportAlertEmail } from '@/lib/mailer';
+import { notifyAdminsOfUserMessage } from '@/lib/adminMessageNotifications';
 
 interface AdminEmailRecord extends MongoDocument {
   email?: unknown;
@@ -230,6 +231,13 @@ export async function createUserSupportTicket(input: {
         message,
       },
     ],
+  });
+  await notifyAdminsOfUserMessage({
+    senderUserId: session.user.id,
+    senderName: session.user.name || session.user.email || 'Member',
+    threadId: ticket._id.toString(),
+    message,
+    dedupeKey: `admin-message-${ticket._id.toString()}`,
   });
   if (reason === 'Report Suspicious Activity' || isUrgent) {
     try {

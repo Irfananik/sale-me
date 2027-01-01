@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { Types } from 'mongoose';
 import { connectDB } from '@/lib/db';
 import { Notification } from '@/models/Notification';
 import { getNotificationLink } from '@/lib/notificationLinks';
@@ -29,15 +30,20 @@ function isDuplicateKeyError(error: unknown): boolean {
 export async function createNotification(
   input: CreateNotificationInput
 ): Promise<void> {
+  if (!Types.ObjectId.isValid(input.recipientUserId)) {
+    throw new Error('Cannot create a notification for an invalid user ID.');
+  }
+  const recipientUserId = new Types.ObjectId(input.recipientUserId).toString();
   await connectDB();
   const notification = {
-    recipientUserId: input.recipientUserId,
+    recipientUserId,
     type: input.type,
     title: input.title,
     message: input.message,
     linkUrl: getNotificationLink(input.type, input.linkUrl, input.pipelineId),
     actorCompanyName: input.actorCompanyName || '',
     dedupeKey: input.dedupeKey || '',
+    isRead: false,
     ...(input.pipelineId ? { pipelineId: input.pipelineId } : {}),
     ...(input.candidateId ? { candidateId: input.candidateId } : {}),
   };
@@ -45,7 +51,7 @@ export async function createNotification(
   if (input.dedupeKey) {
     try {
       await Notification.updateOne(
-        { recipientUserId: input.recipientUserId, dedupeKey: input.dedupeKey },
+        { recipientUserId, dedupeKey: input.dedupeKey },
         { $setOnInsert: notification },
         { upsert: true }
       );

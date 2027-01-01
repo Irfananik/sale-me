@@ -4,13 +4,14 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {
   BadgeCheck,
+  ChevronDown,
+  ChevronUp,
   CornerUpLeft,
   Heart,
   ImagePlus,
   MessageCircle,
   Newspaper,
   Send,
-  ShieldCheck,
   ThumbsUp,
   Trash2,
   X,
@@ -26,8 +27,8 @@ import { compressImageFile } from '@/lib/imageCompressor';
 import { formatProfessionalDateTime, formatRelativeTime } from '@/lib/formatDateTime';
 import {
   countNewsHtmlWords,
-  newsHtmlToPlainText,
   sanitizeNewsHtml,
+  truncateNewsHtmlWords,
 } from '@/lib/sanitizeNewsHtml';
 import type {
   NewsCommentItem,
@@ -46,6 +47,13 @@ const roleStyles: Record<UserRole, string> = {
   recruiter: 'bg-violet-50 text-violet-700',
   admin: 'bg-indigo-50 text-indigo-700',
 };
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'SM';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 function responseError(value: unknown, fallback: string): string {
   if (typeof value !== 'object' || value === null) return fallback;
@@ -118,6 +126,9 @@ export default function NewsFeedClient({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyingToComment, setReplyingToComment] = useState<string | null>(null);
   const [expandedThreads, setExpandedThreads] = useState<Record<string, boolean>>({});
+  const [expandedRepliesByCommentId, setExpandedRepliesByCommentId] = useState<
+    Record<string, boolean>
+  >({});
   const [expandedPostContent, setExpandedPostContent] = useState<Record<string, boolean>>({});
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [editingPost, setEditingPost] = useState<{
@@ -133,6 +144,12 @@ export default function NewsFeedClient({
   const wordCount = countNewsHtmlWords(content);
   const getReplyKey = (postId: string, commentId: string) =>
     `${postId}:${commentId}`;
+  const toggleCommentThread = (postId: string) => {
+    setExpandedThreads((current) => ({
+      ...current,
+      [postId]: !current[postId],
+    }));
+  };
   const applyComments = (
     postId: string,
     comments: NewsPostItem['comments']
@@ -210,6 +227,7 @@ export default function NewsFeedClient({
       imageDataUrl,
       authorId: viewer.id,
       authorName: viewer.name,
+      authorAvatar: viewer.avatarUrl,
       authorDesignation: 'Platform Administrator',
       createdAt: new Date().toISOString(),
       likeCount: 0,
@@ -560,6 +578,10 @@ export default function NewsFeedClient({
       }
       applyComments(post.id, result.comments);
       setReplyDrafts((current) => ({ ...current, [replyKey]: '' }));
+      setExpandedRepliesByCommentId((current) => ({
+        ...current,
+        [comment.id]: true,
+      }));
       setReplyingToComment(null);
     } catch (error) {
       setFeedError(
@@ -835,13 +857,11 @@ export default function NewsFeedClient({
         </section>
       ) : (
         posts.map((post) => {
-          const plainText = newsHtmlToPlainText(post.content);
-          const postWordCount = plainText
-            ? plainText.split(/\s+/).filter(Boolean).length
-            : 0;
+          const postWordCount = countNewsHtmlWords(post.content);
           const needsExpansion = postWordCount > 100;
           const isExpanded = expandedPostContent[post.id] === true;
-          const previewText = `${plainText.split(/\s+/).slice(0, 100).join(' ')}…`;
+          const isThreadExpanded = expandedThreads[post.id] === true;
+          const previewHtml = truncateNewsHtmlWords(post.content, 100);
           return (
             <article
               key={post.id}
@@ -850,9 +870,20 @@ export default function NewsFeedClient({
             >
               <div className="flex items-start justify-between gap-3 p-5 pb-3">
                 <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700">
-                    <ShieldCheck className="h-5 w-5" />
-                  </span>
+                  {post.authorAvatar ? (
+                    <Image
+                      src={post.authorAvatar}
+                      alt=""
+                      width={40}
+                      height={40}
+                      unoptimized
+                      className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+                    />
+                  ) : (
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700 ring-1 ring-slate-200">
+                      {getInitials(post.authorName)}
+                    </span>
+                  )}
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
@@ -868,13 +899,10 @@ export default function NewsFeedClient({
                           aria-label="Verified Official"
                         />
                       </span>
-                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold tracking-wide text-indigo-700">
-                        ADMIN
+                      <span className="text-xs font-medium text-slate-600">
+                        {post.authorDesignation}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600">
-                      {post.authorDesignation} · sale-me Official
-                    </p>
                     <time
                       dateTime={post.createdAt}
                       title={formatProfessionalDateTime(post.createdAt)}
@@ -964,8 +992,11 @@ export default function NewsFeedClient({
                     {post.title}
                   </h2>
                   {needsExpansion && !isExpanded ? (
-                    <p className="mt-2 break-words text-sm leading-relaxed text-slate-700">
-                      {previewText}{' '}
+                    <>
+                      <div
+                        className="mt-2 break-words text-sm leading-relaxed text-slate-700 [&_h3]:my-2 [&_h3]:text-lg [&_h3]:font-bold [&_h4]:my-2 [&_h4]:text-base [&_h4]:font-semibold [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5"
+                        dangerouslySetInnerHTML={{ __html: previewHtml }}
+                      />
                       <button
                         type="button"
                         onClick={() =>
@@ -974,11 +1005,11 @@ export default function NewsFeedClient({
                             [post.id]: true,
                           }))
                         }
-                        className="font-medium text-indigo-600 hover:underline"
+                        className="mt-1 text-sm font-medium text-indigo-600 hover:underline"
                       >
                         Expand
                       </button>
-                    </p>
+                    </>
                   ) : (
                     <div
                       className="mt-2 break-words text-sm leading-relaxed text-slate-700 [&_h3]:my-2 [&_h3]:text-lg [&_h3]:font-bold [&_h4]:my-2 [&_h4]:text-base [&_h4]:font-semibold [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5"
@@ -1034,12 +1065,8 @@ export default function NewsFeedClient({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setExpandedThreads((current) => ({
-                        ...current,
-                        [post.id]: !current[post.id],
-                      }))
-                    }
+                    onClick={() => toggleCommentThread(post.id)}
+                    aria-expanded={isThreadExpanded}
                     className="inline-flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-indigo-700"
                   >
                     <MessageCircle className="h-4 w-4" />
@@ -1047,8 +1074,15 @@ export default function NewsFeedClient({
                   </button>
                 </div>
 
-                {expandedThreads[post.id] && (
-                  <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
+                <div
+                  className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${
+                    isThreadExpanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
+                  }`}
+                  aria-hidden={!isThreadExpanded}
+                  inert={!isThreadExpanded}
+                >
+                  <div className="overflow-hidden">
+                    <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
                     {post.comments.map((comment) => {
                       const replyKey = getReplyKey(post.id, comment.id);
                       return (
@@ -1138,7 +1172,35 @@ export default function NewsFeedClient({
                           </div>
 
                           {comment.replies.length > 0 && (
-                            <div className="ml-8 mt-2 space-y-2 border-l-2 border-slate-200 pl-3">
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedRepliesByCommentId((current) => ({
+                                    ...current,
+                                    [comment.id]:
+                                      current[comment.id] !== true,
+                                  }))
+                                }
+                                aria-label="Toggle replies"
+                                aria-expanded={
+                                  expandedRepliesByCommentId[comment.id] === true
+                                }
+                                title={
+                                  expandedRepliesByCommentId[comment.id] === true
+                                    ? 'Collapse replies'
+                                    : 'Expand replies'
+                                }
+                                className="ml-8 mt-1 rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-indigo-700"
+                              >
+                                {expandedRepliesByCommentId[comment.id] === true ? (
+                                  <ChevronUp className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              {expandedRepliesByCommentId[comment.id] === true && (
+                                <div className="ml-8 mt-2 space-y-2 border-l-2 border-slate-200 pl-3">
                               {comment.replies.map((reply) => {
                                 const pendingKey = getReplyKey(post.id, reply.id);
                                 return (
@@ -1218,7 +1280,9 @@ export default function NewsFeedClient({
                                   </div>
                                 );
                               })}
-                            </div>
+                                </div>
+                              )}
+                            </>
                           )}
 
                           {viewer && replyingToComment === replyKey && (
@@ -1292,8 +1356,9 @@ export default function NewsFeedClient({
                         to join the conversation.
                       </p>
                     )}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             </article>
           );

@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { connectDB } from '@/lib/db';
 import { jsonError, readJsonObject } from '@/lib/newsApi';
 import { notifyNewsOwner } from '@/lib/newsNotifications';
-import { getNewsViewer, serializeNewsPost } from '@/lib/newsServer';
+import { getNewsViewer, serializeNewsPostLive } from '@/lib/newsServer';
 import { NewsPost } from '@/models/NewsPost';
 
 type NewsPostRouteContext = {
@@ -51,5 +51,7 @@ export async function POST(request: Request, { params }: NewsPostRouteContext) {
     title: 'Your announcement received a comment',
     message: `${viewer.name} commented on your announcement.`,
   });
-  return Response.json({ comments: serializeNewsPost(post, viewer).comments });
+  return Response.json({
+    comments: (await serializeNewsPostLive(post, viewer)).comments,
+  });
 }

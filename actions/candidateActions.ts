@@ -5,6 +5,7 @@ import mongoose, { type Types } from 'mongoose';
 import { revalidatePath } from 'next/cache';
 import type { Document as MongoDocument } from 'mongodb';
 import { auth } from '@/lib/auth';
+import { scheduleNewsProfileSnapshotSync } from '@/lib/newsProfileSync';
 import { connectDB } from '@/lib/db';
 import { CandidateProfile } from '@/models/CandidateProfile';
 import { FeedbackNote } from '@/models/FeedbackNote';
@@ -514,6 +515,11 @@ export async function updateCandidateProfile(
           image: avatarUrl,
         },
       });
+      scheduleNewsProfileSnapshotSync(
+        session.user.id,
+        payload.fullName.trim(),
+        avatarUrl
+      );
     }
 
     // Invalidate Talent Hub (/) and all candidate/recruiter views
@@ -522,6 +528,7 @@ export async function updateCandidateProfile(
     revalidatePath('/candidate');
     revalidatePath('/candidate/profile');
     revalidatePath('/candidate/insights');
+    revalidatePath('/news');
     revalidatePath(`/recruiter/candidates/${candidateId}`);
 
     return {

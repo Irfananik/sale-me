@@ -13,6 +13,7 @@ import { InterviewInvite } from '@/models/InterviewInvite';
 import { HiringPipeline } from '@/models/HiringPipeline';
 import { RecruiterProfile } from '@/models/RecruiterProfile';
 import { ensureUserPublicId } from '@/lib/publicId';
+import { scheduleNewsProfileSnapshotSync } from '@/lib/newsProfileSync';
 import { createNotification } from '@/lib/notifications';
 import { formatLatestEducation } from '@/lib/profileSummary';
 import {
@@ -1099,8 +1100,10 @@ export async function updateRecruiterProfile(
         companyName,
       },
     });
+    scheduleNewsProfileSnapshotSync(session.user.id, fullName, avatarUrl);
 
     revalidatePath('/', 'layout');
+    revalidatePath('/news');
     revalidatePath('/recruiter/profile');
     revalidatePath('/candidate');
     revalidatePath('/candidate/invitations');

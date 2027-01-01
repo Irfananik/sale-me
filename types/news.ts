@@ -34,6 +34,7 @@ export interface NewsPostItem {
   content: string;
   imageDataUrl: string;
   authorName: string;
+  authorAvatar: string;
   authorDesignation: string;
   createdAt: string;
   likeCount: number;

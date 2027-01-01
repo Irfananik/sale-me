@@ -54,6 +54,7 @@ function LoadedPublicProfileModal({
     const controller = new AbortController();
     void fetch(`/api/users/${encodeURIComponent(userId)}/public-profile`, {
       signal: controller.signal,
+      cache: 'no-store',
     })
       .then(async (response) => {
         const result: unknown = await response.json();

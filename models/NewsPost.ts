@@ -26,6 +26,7 @@ export interface INewsPost extends Document {
   imageDataUrl: string;
   authorId: Types.ObjectId;
   authorName: string;
+  authorAvatar: string;
   authorDesignation?: string;
   authorRole: 'admin';
   likes: Types.ObjectId[];
@@ -103,6 +104,7 @@ const NewsPostSchema = new Schema<INewsPost>(
       required: true,
     },
     authorName: { type: String, required: true, trim: true },
+    authorAvatar: { type: String, default: '' },
     authorDesignation: {
       type: String,
       trim: true,

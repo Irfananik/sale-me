@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Activity,
   BadgeCheck,
@@ -142,6 +142,8 @@ export default function AdminDashboardClient({
   latestNews: LatestNewsItem[];
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const {
     currentAdmin,
@@ -190,7 +192,9 @@ export default function AdminDashboardClient({
   const [messageBody, setMessageBody] = useState('');
   const [messagePending, setMessagePending] = useState(false);
   const [messageError, setMessageError] = useState<string | null>(null);
-  const [selectedThreadId, setSelectedThreadId] = useState(messageThreads[0]?.id ?? '');
+  const [fallbackSelectedThreadId, setFallbackSelectedThreadId] = useState(
+    messageThreads[0]?.id ?? ''
+  );
   const [threadReply, setThreadReply] = useState('');
   const [replyPending, setReplyPending] = useState(false);
   const [statusPendingThreadId, setStatusPendingThreadId] = useState<string | null>(null);
@@ -252,10 +256,33 @@ export default function AdminDashboardClient({
     });
   }, [invitationQuery, invitationStatus, invitations]);
 
+  const unreadThreadCount = messageThreads.filter((thread) => !thread.isReadByAdmin).length;
+  const requestedThreadId = searchParams.get('thread');
+  const deepLinkedThreadId = messageThreads.some(
+    (thread) => thread.id === requestedThreadId
+  )
+    ? requestedThreadId
+    : null;
+  const selectedThreadId =
+    deepLinkedThreadId || fallbackSelectedThreadId;
   const selectedThread =
     messageThreads.find((thread) => thread.id === selectedThreadId) ??
     messageThreads[0];
-  const unreadThreadCount = messageThreads.filter((thread) => !thread.isReadByAdmin).length;
+  const messagesEndRef = useRef<HTMLLIElement>(null);
+  const lastReplyId = selectedThread?.replies[selectedThread.replies.length - 1]?.id;
+  const selectAdminThread = (threadId: string) => {
+    setFallbackSelectedThreadId(threadId);
+    const nextSearchParams = new URLSearchParams(searchParams.toString());
+    nextSearchParams.set('thread', threadId);
+    router.replace(
+      `${pathname}?${nextSearchParams.toString()}#thread-${threadId}`,
+      { scroll: false }
+    );
+  };
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [lastReplyId, selectedThread?.id]);
+
   useEffect(() => {
     if (unreadThreadCount === 0) return;
     void markAdminMessagesRead('admin').then((result) => {
@@ -543,7 +570,7 @@ export default function AdminDashboardClient({
   };
 
   const openAdminThread = async (thread: AdminMessageThreadItem) => {
-    setSelectedThreadId(thread.id);
+    selectAdminThread(thread.id);
     if (!thread.isReadByAdmin) {
       const result = await markAdminMessagesRead('admin', thread.id);
       if (!result.success) setActionError(result.error || 'Unable to mark the thread as read.');
@@ -1230,7 +1257,7 @@ export default function AdminDashboardClient({
               <nav aria-label="Admin support threads" className="min-h-0 overflow-y-auto border-b border-slate-100 p-3 md:border-r md:border-b-0">
                 <ul className="space-y-2">
                   {messageThreads.map((thread) => (
-                    <li key={thread.id}>
+                    <li key={thread.id} id={`thread-${thread.id}`}>
                       <button
                         type="button"
                         onClick={() => void openAdminThread(thread)}
@@ -1259,7 +1286,7 @@ export default function AdminDashboardClient({
                   ))}
                 </ul>
               </nav>
-              <div className="flex min-h-0 flex-col">
+              <div className="flex h-full min-h-0 flex-col">
                 <div className="sticky top-0 z-10 flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -1296,7 +1323,7 @@ export default function AdminDashboardClient({
                     </button>
                   )}
                 </div>
-                <ol className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
+                <ol className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 pr-2 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-track]:bg-transparent">
                   {selectedThread.replies.map((reply) => (
                     <li key={reply.id} className={`max-w-[90%] rounded-lg px-3 py-2 ${reply.senderRole === 'admin' ? 'ml-auto bg-indigo-50 text-indigo-950' : 'mr-auto bg-slate-100 text-slate-800'}`}>
                       <p className="text-[11px] font-semibold">{reply.senderName} · {reply.senderRole}</p>
@@ -1304,6 +1331,7 @@ export default function AdminDashboardClient({
                       <time className="mt-1 block text-[10px] opacity-70">{formatProfessionalDateTime(reply.createdAt)}</time>
                     </li>
                   ))}
+                  <li ref={messagesEndRef} aria-hidden="true" className="!mt-0 h-0 list-none" />
                 </ol>
                 <form onSubmit={sendThreadReply} className="sticky bottom-0 z-10 shrink-0 border-t border-slate-100 bg-white p-3">
                   <label htmlFor="admin-thread-reply" className="sr-only">Reply to support thread</label>

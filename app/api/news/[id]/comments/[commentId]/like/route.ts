@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { notifyNewsOwner } from '@/lib/newsNotifications';
-import { getNewsViewer, serializeNewsPost } from '@/lib/newsServer';
+import { getNewsViewer, serializeNewsPostLive } from '@/lib/newsServer';
 import { NewsPost } from '@/models/NewsPost';
 
 type NewsCommentLikeRouteContext = {
@@ -109,7 +109,7 @@ export async function POST(
         likeCount: alreadyLiked
           ? Math.max(0, currentLikes.length - 1)
           : currentLikes.length + 1,
-        comments: serializeNewsPost(updatedPost, viewer).comments,
+        comments: (await serializeNewsPostLive(updatedPost, viewer)).comments,
       },
       { status: 200 }
     );

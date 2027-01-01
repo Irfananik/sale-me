@@ -16,6 +16,7 @@ export default function NotificationBell() {
   const { t } = useThemeLocale();
   const containerRef = useRef<HTMLDivElement>(null);
   const refreshInFlight = useRef(false);
+  const unreadSnapshotRef = useRef<string | null>(null);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
@@ -31,6 +32,17 @@ export default function NotificationBell() {
       const result = await getMyNotifications();
       setItems(result.items);
       setUnreadCount(result.unreadCount);
+      const unreadSnapshot = `${result.unreadCount}:${result.items
+        .filter((item) => !item.isRead)
+        .map((item) => item.id)
+        .join(',')}`;
+      if (
+        unreadSnapshotRef.current !== null &&
+        unreadSnapshotRef.current !== unreadSnapshot
+      ) {
+        router.refresh();
+      }
+      unreadSnapshotRef.current = unreadSnapshot;
       setError(null);
     } catch (loadError) {
       console.error('[notifications]', loadError);
@@ -39,7 +51,7 @@ export default function NotificationBell() {
       refreshInFlight.current = false;
       setIsLoading(false);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     const initialFetch = window.setTimeout(() => void refresh(), 0);

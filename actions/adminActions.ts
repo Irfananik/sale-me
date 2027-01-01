@@ -35,6 +35,11 @@ import { FeedbackNote } from '@/models/FeedbackNote';
 import { InterviewInvite } from '@/models/InterviewInvite';
 import { RecruiterProfile } from '@/models/RecruiterProfile';
 import { ensureUserPublicId, generateRolePublicId } from '@/lib/publicId';
+import { scheduleNewsProfileSnapshotSync } from '@/lib/newsProfileSync';
+import {
+  notifyAdminsOfUserMessage,
+  notifyUserOfAdminMessage,
+} from '@/lib/adminMessageNotifications';
 
 type AuthSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
 
@@ -490,9 +495,12 @@ export async function updateAdminProfile(payload: {
     headers: await headers(),
     body: { name: fullName, image: avatarUrl },
   });
+  scheduleNewsProfileSnapshotSync(session.user.id, fullName, avatarUrl);
   await logActivity(session, `Updated administrator profile for ${fullName}.`);
+  revalidatePath('/', 'layout');
   revalidatePath('/admin');
   revalidatePath('/');
+  revalidatePath('/news');
   return { success: true };
 }
 
@@ -980,7 +988,7 @@ export async function sendAdminMessageToUser(input: {
   if (!recipient) return { success: false, error: 'Candidate or recruiter account not found.' };
 
   const userRole = recipient.role === 'recruiter' ? 'recruiter' : 'candidate';
-  await AdminMessage.create({
+  const thread = await AdminMessage.create({
     userId: recipient._id.toString(),
     userName: recipient.name || 'Member',
     userEmail: recipient.email || '',
@@ -996,6 +1004,14 @@ export async function sendAdminMessageToUser(input: {
         message,
       },
     ],
+  });
+  await notifyUserOfAdminMessage({
+    userId: recipient._id.toString(),
+    userRole,
+    threadId: thread._id.toString(),
+    senderName: getActorName(session),
+    message,
+    dedupeKey: `admin-message-${thread._id.toString()}`,
   });
   await logActivity(session, `Sent a ${reason.toLowerCase()} message to ${recipient.email || recipient.name}.`);
   revalidatePath('/admin');
@@ -1061,13 +1077,16 @@ export async function replyToAdminMessage(
     return { success: false, error: 'You are not allowed to reply to this support thread.' };
   }
 
-  await AdminMessage.updateOne(
+  const replyId = new Types.ObjectId();
+  const senderName = session.user.name || session.user.email || 'Member';
+  const updateResult = await AdminMessage.updateOne(
     { _id: new Types.ObjectId(threadId) },
     {
       $push: {
         replies: {
+          _id: replyId,
           senderRole: role,
-          senderName: session.user.name || session.user.email || 'Member',
+          senderName,
           message,
           createdAt: new Date(),
         },
@@ -1077,8 +1096,31 @@ export async function replyToAdminMessage(
         : { isReadByAdmin: false, isReadByUser: true },
     }
   );
+  if (updateResult.matchedCount === 0) {
+    throw new Error('Support thread was not found while saving the reply.');
+  }
+  const notificationDedupeKey =
+    `admin-message-${thread._id.toString()}-${replyId.toString()}`;
+  if (isAdmin) {
+    await notifyUserOfAdminMessage({
+      userId: thread.userId,
+      userRole: thread.userRole,
+      threadId: thread._id.toString(),
+      senderName,
+      message,
+      dedupeKey: notificationDedupeKey,
+    });
+  } else {
+    await notifyAdminsOfUserMessage({
+      senderUserId: session.user.id,
+      senderName,
+      threadId: thread._id.toString(),
+      message,
+      dedupeKey: notificationDedupeKey,
+    });
+  }
   await AdminLog.create({
-    adminName: session.user.name || session.user.email || 'Member',
+    adminName: senderName,
     description: `${isAdmin ? 'Replied to' : `${thread.userRole} replied to`} support thread "${thread.subject}".`,
   });
   revalidatePath('/admin');

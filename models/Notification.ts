@@ -27,6 +27,8 @@ const NotificationSchema = new Schema<INotification>({
       'deadline_missed',
       'hiring_update',
       'news_posted',
+      'message',
+      'admin_message',
     ],
     required: true,
   },

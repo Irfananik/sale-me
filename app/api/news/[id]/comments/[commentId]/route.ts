@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 import { connectDB } from '@/lib/db';
 import { jsonError } from '@/lib/newsApi';
-import { getNewsViewer, serializeNewsPost } from '@/lib/newsServer';
+import { getNewsViewer, serializeNewsPostLive } from '@/lib/newsServer';
 import { NewsPost } from '@/models/NewsPost';
 
 type NewsCommentRouteContext = {
@@ -40,5 +40,7 @@ export async function DELETE(
     { new: true }
   );
   if (!updatedPost) return jsonError('Comment not found.', 404);
-  return Response.json({ comments: serializeNewsPost(updatedPost, viewer).comments });
+  return Response.json({
+    comments: (await serializeNewsPostLive(updatedPost, viewer)).comments,
+  });
 }

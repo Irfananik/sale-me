@@ -9,7 +9,7 @@ import {
   readJsonObject,
   validateNewsImage,
 } from '@/lib/newsApi';
-import { getNewsViewer, serializeNewsPost } from '@/lib/newsServer';
+import { getNewsViewer, serializeNewsPostLive } from '@/lib/newsServer';
 import { NewsPost } from '@/models/NewsPost';
 
 type NewsPostRouteContext = {
@@ -81,7 +81,7 @@ export async function PATCH(request: Request, { params }: NewsPostRouteContext) 
     { new: true, runValidators: true }
   );
   if (!post) return jsonError('News post not found.', 404);
-  return Response.json(serializeNewsPost(post, viewer));
+  return Response.json(await serializeNewsPostLive(post, viewer));
 }
 
 export async function DELETE(request: Request, { params }: NewsPostRouteContext) {

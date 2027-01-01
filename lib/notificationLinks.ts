@@ -8,6 +8,8 @@ const fallbackLinks: Record<NotificationType, string> = {
   deadline_missed: '/notifications',
   hiring_update: '/notifications',
   news_posted: '/news',
+  message: '/admin',
+  admin_message: '/candidate/support',
 };
 
 export function isSafeInternalNotificationLink(link: unknown): link is string {

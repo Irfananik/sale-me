@@ -15,7 +15,7 @@ import {
   getNewsAuthorDetails,
   getNewsPosts,
   getNewsViewer,
-  serializeNewsPost,
+  serializeNewsPostLive,
 } from '@/lib/newsServer';
 import { NewsPost } from '@/models/NewsPost';
 
@@ -103,9 +103,10 @@ export async function POST(request: Request) {
     imageDataUrl,
     authorId: viewer.id,
     authorName: author.name || viewer.name,
+    authorAvatar: author.avatar,
     authorDesignation: author.designation,
     authorRole: 'admin',
   });
   await notifyActiveUsers(post._id.toString(), post.title, viewer.id);
-  return Response.json(serializeNewsPost(post, viewer), { status: 201 });
+  return Response.json(await serializeNewsPostLive(post, viewer), { status: 201 });
 }

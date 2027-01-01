@@ -6,7 +6,9 @@ import { headers } from 'next/headers';
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import { AdminProfile } from '@/models/AdminProfile';
+import { CandidateProfile } from '@/models/CandidateProfile';
 import { NewsPost, type INewsPost } from '@/models/NewsPost';
+import { RecruiterProfile } from '@/models/RecruiterProfile';
 import type {
   LatestNewsItem,
   NewsCommentItem,
@@ -23,6 +25,7 @@ export type NewsPostSerializationRecord = Pick<
   | 'imageDataUrl'
   | 'authorId'
   | 'authorName'
+  | 'authorAvatar'
   | 'authorDesignation'
   | 'createdAt'
   | 'likes'
@@ -32,11 +35,19 @@ export type NewsPostSerializationRecord = Pick<
 interface AuthDatabaseUser extends MongoDocument {
   name?: unknown;
   image?: unknown;
+  avatar?: unknown;
+  profilePicture?: unknown;
   role?: unknown;
   status?: unknown;
   deletedAt?: Date | null;
   designation?: unknown;
   title?: unknown;
+}
+
+interface NewsLiveProfile {
+  name: string;
+  avatar: string;
+  designation: string;
 }
 
 function asTrimmedString(value: unknown): string {
@@ -45,6 +56,111 @@ function asTrimmedString(value: unknown): string {
 
 function isUserRole(role: unknown): role is UserRole {
   return role === 'candidate' || role === 'recruiter' || role === 'admin';
+}
+
+async function resolveLiveUserProfiles(
+  posts: NewsPostSerializationRecord[]
+): Promise<Map<string, NewsLiveProfile>> {
+  const userIds = [
+    ...new Set(
+      posts.flatMap((post) => [
+        post.authorId.toString(),
+        ...(post.comments || []).flatMap((comment) => [
+          comment.userId.toString(),
+          ...(comment.replies || []).map((reply) => reply.userId.toString()),
+        ]),
+      ])
+    ),
+  ].filter((userId) => Types.ObjectId.isValid(userId));
+  if (userIds.length === 0) return new Map();
+
+  const database = mongoose.connection.db;
+  if (!database) throw new Error('MongoDB connection is not available.');
+  const objectIds = userIds.map((userId) => new Types.ObjectId(userId));
+  const [users, candidates, recruiters, admins] = await Promise.all([
+    database
+      .collection<AuthDatabaseUser>('user')
+      .find(
+        { _id: { $in: objectIds } },
+        {
+          projection: {
+            name: 1,
+            avatar: 1,
+            image: 1,
+            profilePicture: 1,
+            role: 1,
+            designation: 1,
+            title: 1,
+          },
+        }
+      )
+      .toArray(),
+    CandidateProfile.find({ userId: { $in: userIds } })
+      .select('userId fullName avatarUrl headline')
+      .lean<
+        { userId?: string; fullName?: string; avatarUrl?: string; headline?: string }[]
+      >(),
+    RecruiterProfile.find({ userId: { $in: userIds } })
+      .select('userId fullName avatarUrl jobTitle')
+      .lean<{ userId: string; fullName?: string; avatarUrl?: string; jobTitle?: string }[]>(),
+    AdminProfile.find({ userId: { $in: userIds } })
+      .select('userId fullName avatarUrl jobTitle')
+      .lean<{ userId: string; fullName?: string; avatarUrl?: string; jobTitle?: string }[]>(),
+  ]);
+
+  const profileByUserId = new Map<
+    string,
+    { name: string; avatar: string; designation: string }
+  >();
+  for (const profile of candidates) {
+    if (!profile.userId) continue;
+    profileByUserId.set(profile.userId, {
+      name: asTrimmedString(profile.fullName),
+      avatar: asTrimmedString(profile.avatarUrl),
+      designation: asTrimmedString(profile.headline),
+    });
+  }
+  for (const profile of recruiters) {
+    profileByUserId.set(profile.userId, {
+      name: asTrimmedString(profile.fullName),
+      avatar: asTrimmedString(profile.avatarUrl),
+      designation: asTrimmedString(profile.jobTitle),
+    });
+  }
+  for (const profile of admins) {
+    profileByUserId.set(profile.userId, {
+      name: asTrimmedString(profile.fullName),
+      avatar: asTrimmedString(profile.avatarUrl),
+      designation: asTrimmedString(profile.jobTitle),
+    });
+  }
+
+  return new Map(
+    users.map((user) => {
+      const userId = user._id.toString();
+      const profile = profileByUserId.get(userId);
+      return [
+        userId,
+        {
+          name:
+            asTrimmedString(user.name) ||
+            profile?.name ||
+            'sale-me member',
+          avatar:
+            asTrimmedString(user.image) ||
+            asTrimmedString(user.avatar) ||
+            asTrimmedString(user.profilePicture) ||
+            profile?.avatar ||
+            '',
+          designation:
+            asTrimmedString(user.designation) ||
+            asTrimmedString(user.title) ||
+            profile?.designation ||
+            '',
+        },
+      ];
+    })
+  );
 }
 
 export async function getNewsViewer(
@@ -104,13 +220,15 @@ export async function getNewsViewer(
 export function serializeNewsPost(
   post: NewsPostSerializationRecord,
   viewer?: NewsViewer | null,
-  authorDesignation?: string
+  liveProfiles: Map<string, NewsLiveProfile> = new Map()
 ): NewsPostItem {
+  const liveAuthor = liveProfiles.get(post.authorId.toString());
   const sourceComments = Array.isArray(post.comments) ? post.comments : [];
   const comments: NewsCommentItem[] = [...sourceComments]
     .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
     .map((comment) => {
       const commentLikes = Array.isArray(comment.likes) ? comment.likes : [];
+      const liveCommentUser = liveProfiles.get(comment.userId.toString());
       const sourceReplies = Array.isArray(comment.replies)
         ? comment.replies
         : [];
@@ -118,12 +236,15 @@ export function serializeNewsPost(
         .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
         .map((reply) => {
           const replyLikes = Array.isArray(reply.likes) ? reply.likes : [];
+          const liveReplyUser = liveProfiles.get(reply.userId.toString());
           return {
             id: reply._id.toString(),
             userId: reply.userId.toString(),
-            userName: reply.userName,
+            userName: liveReplyUser?.name ?? reply.userName,
             userRole: reply.userRole,
-            userAvatar: reply.userAvatar || '',
+            userAvatar: liveReplyUser
+              ? liveReplyUser.avatar
+              : reply.userAvatar || '',
             text: reply.text,
             createdAt: reply.createdAt.toISOString(),
             canDelete:
@@ -139,9 +260,11 @@ export function serializeNewsPost(
       return {
         id: comment._id.toString(),
         userId: comment.userId.toString(),
-        userName: comment.userName,
+        userName: liveCommentUser?.name ?? comment.userName,
         userRole: comment.userRole,
-        userAvatar: comment.userAvatar || '',
+        userAvatar: liveCommentUser
+          ? liveCommentUser.avatar
+          : comment.userAvatar || '',
         text: comment.text,
         createdAt: comment.createdAt.toISOString(),
         canDelete:
@@ -162,11 +285,13 @@ export function serializeNewsPost(
     title: post.title,
     content: post.content,
     imageDataUrl: post.imageDataUrl || '',
-    authorName: post.authorName,
-    authorDesignation:
-      post.authorDesignation?.trim() ||
-      authorDesignation?.trim() ||
-      'Platform Administrator',
+    authorName: liveAuthor?.name ?? post.authorName,
+    authorAvatar: liveAuthor
+      ? liveAuthor.avatar
+      : post.authorAvatar || '',
+    authorDesignation: liveAuthor
+      ? liveAuthor.designation || 'Platform Administrator'
+      : post.authorDesignation?.trim() || 'Platform Administrator',
     createdAt: post.createdAt.toISOString(),
     likeCount: likes.length,
     isLikedByMe:
@@ -178,29 +303,66 @@ export function serializeNewsPost(
   };
 }
 
+export async function serializeNewsPosts(
+  posts: NewsPostSerializationRecord[],
+  viewer?: NewsViewer | null
+): Promise<NewsPostItem[]> {
+  const liveProfiles = await resolveLiveUserProfiles(posts);
+  return posts.map((post) =>
+    serializeNewsPost(post, viewer, liveProfiles)
+  );
+}
+
+export async function serializeNewsPostLive(
+  post: NewsPostSerializationRecord,
+  viewer?: NewsViewer | null
+): Promise<NewsPostItem> {
+  const [serialized] = await serializeNewsPosts([post], viewer);
+  if (!serialized) throw new Error('News post serialization failed.');
+  return serialized;
+}
+
 export async function getNewsAuthorDetails(
   userId: string
-): Promise<{ name: string; designation: string }> {
+): Promise<{ name: string; avatar: string; designation: string }> {
   await connectDB();
   const database = mongoose.connection.db;
   if (!database) throw new Error('MongoDB connection is not available.');
   if (!Types.ObjectId.isValid(userId)) {
-    return { name: 'sale-me Official', designation: 'Platform Administrator' };
+    return {
+      name: 'sale-me Official',
+      avatar: '',
+      designation: 'Platform Administrator',
+    };
   }
 
   const objectId = new Types.ObjectId(userId);
   const [user, profile] = await Promise.all([
     database.collection<AuthDatabaseUser>('user').findOne(
       { _id: objectId },
-      { projection: { name: 1, designation: 1, title: 1 } }
+      {
+        projection: {
+          name: 1,
+          image: 1,
+          avatar: 1,
+          profilePicture: 1,
+          designation: 1,
+          title: 1,
+        },
+      }
     ),
     AdminProfile.findOne({ userId })
-      .select('fullName jobTitle')
-      .lean<{ fullName?: string; jobTitle?: string } | null>(),
+      .select('fullName avatarUrl jobTitle')
+      .lean<{ fullName?: string; avatarUrl?: string; jobTitle?: string } | null>(),
   ]);
   const userName = asTrimmedString(user?.name);
   return {
-    name: asTrimmedString(profile?.fullName) || userName || 'sale-me Official',
+    name: userName || asTrimmedString(profile?.fullName) || 'sale-me Official',
+    avatar:
+      asTrimmedString(user?.image) ||
+      asTrimmedString(user?.avatar) ||
+      asTrimmedString(user?.profilePicture) ||
+      asTrimmedString(profile?.avatarUrl),
     designation:
       asTrimmedString(user?.designation) ||
       asTrimmedString(user?.title) ||
@@ -209,63 +371,12 @@ export async function getNewsAuthorDetails(
   };
 }
 
-async function resolveMissingAuthorDesignations(
-  posts: INewsPost[]
-): Promise<Map<string, string>> {
-  const missingUserIds = [
-    ...new Set(
-      posts
-        .filter((post) => !post.authorDesignation?.trim())
-        .map((post) => post.authorId.toString())
-        .filter((userId) => Types.ObjectId.isValid(userId))
-    ),
-  ];
-  if (missingUserIds.length === 0) return new Map();
-
-  const database = mongoose.connection.db;
-  if (!database) throw new Error('MongoDB connection is not available.');
-  const objectIds = missingUserIds.map((userId) => new Types.ObjectId(userId));
-  const [users, profiles] = await Promise.all([
-    database
-      .collection<AuthDatabaseUser>('user')
-      .find(
-        { _id: { $in: objectIds } },
-        { projection: { designation: 1, title: 1 } }
-      )
-      .toArray(),
-    AdminProfile.find({ userId: { $in: missingUserIds } })
-      .select('userId jobTitle')
-      .lean<{ userId: string; jobTitle?: string }[]>(),
-  ]);
-  const userDesignations = new Map(
-    users.map((user) => [
-      user._id.toString(),
-      asTrimmedString(user.designation) || asTrimmedString(user.title),
-    ])
-  );
-  const profileDesignations = new Map(
-    profiles.map((profile) => [profile.userId, asTrimmedString(profile.jobTitle)])
-  );
-
-  return new Map(
-    missingUserIds.map((userId) => [
-      userId,
-      userDesignations.get(userId) ||
-        profileDesignations.get(userId) ||
-        'Platform Administrator',
-    ])
-  );
-}
-
 export async function getNewsPosts(
   viewer?: NewsViewer | null
 ): Promise<NewsPostItem[]> {
   await connectDB();
   const posts = await NewsPost.find().sort({ createdAt: -1 });
-  const designations = await resolveMissingAuthorDesignations(posts);
-  return posts.map((post) =>
-    serializeNewsPost(post, viewer, designations.get(post.authorId.toString()))
-  );
+  return serializeNewsPosts(posts, viewer);
 }
 
 export async function getLatestNewsWidgetItems(

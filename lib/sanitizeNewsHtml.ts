@@ -298,6 +298,72 @@ export function countNewsHtmlWords(value: string): number {
   return countWords(plainText);
 }
 
+export function truncateNewsHtmlWords(value: string, limit: number): string {
+  if (!Number.isFinite(limit) || limit <= 0) return '';
+
+  const safeHtml = sanitizeNewsHtml(value).replace(
+    /&nbsp;|&#0*160;|&#x0*a0;/gi,
+    ' '
+  );
+  const hasMoreContent = countNewsHtmlWords(safeHtml) > Math.floor(limit);
+  if (!hasMoreContent) return safeHtml;
+  const tokens = safeHtml.match(/<[^>]*>|[^<]+/g) || [];
+  const openTags: string[] = [];
+  let remainingWords = Math.floor(limit);
+  let output = '';
+  let truncated = false;
+
+  for (const token of tokens) {
+    if (token.startsWith('<')) {
+      const tag = parseTag(token);
+      output += token;
+      if (!tag || VOID_TAGS.has(tag.name)) continue;
+      if (tag.closing) {
+        const matchingIndex = openTags.lastIndexOf(tag.name);
+        if (matchingIndex >= 0) openTags.splice(matchingIndex, 1);
+      } else if (!tag.selfClosing) {
+        openTags.push(tag.name);
+      }
+      continue;
+    }
+
+    const words: Array<{ index: number; length: number }> = [];
+    const wordPattern = /\S+/g;
+    let wordMatch = wordPattern.exec(token);
+    while (wordMatch) {
+      words.push({ index: wordMatch.index, length: wordMatch[0].length });
+      wordMatch = wordPattern.exec(token);
+    }
+    if (words.length <= remainingWords) {
+      output += token;
+      remainingWords -= words.length;
+      if (remainingWords === 0) {
+        output += '…';
+        truncated = true;
+        break;
+      }
+      continue;
+    }
+
+    const cutoff =
+      remainingWords > 0
+        ? (words[remainingWords - 1]?.index ?? 0) +
+          (words[remainingWords - 1]?.length ?? 0)
+        : 0;
+    output += remainingWords > 0 ? token.slice(0, cutoff) : '';
+    output += '…';
+    truncated = true;
+    break;
+  }
+
+  if (truncated) {
+    while (openTags.length > 0) {
+      output += `</${openTags.pop()}>`;
+    }
+  }
+  return output;
+}
+
 export function newsHtmlToPlainText(value: string): string {
   const safeHtml = sanitizeNewsHtml(value);
   return safeHtml

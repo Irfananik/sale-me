@@ -4,7 +4,7 @@ import { jsonError, readJsonObject } from '@/lib/newsApi';
 import { notifyNewsOwner } from '@/lib/newsNotifications';
 import {
   getNewsViewer,
-  serializeNewsPost,
+  serializeNewsPostLive,
   type NewsPostSerializationRecord,
 } from '@/lib/newsServer';
 import { NewsPost } from '@/models/NewsPost';
@@ -64,7 +64,7 @@ export async function POST(request: Request, { params }: NewsReplyRouteContext) 
     (item) => item._id.toString() === commentObjectId.toString()
   );
   if (!comment) return jsonError('Comment not found.', 404);
-  const serialized = serializeNewsPost(post, viewer);
+  const serialized = await serializeNewsPostLive(post, viewer);
   const serializedComment = serialized.comments.find(
     (item) => item.id === commentObjectId.toString()
   );

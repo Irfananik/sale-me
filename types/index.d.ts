@@ -8,7 +8,9 @@ export type NotificationType =
   | 'deadline_reminder'
   | 'deadline_missed'
   | 'hiring_update'
-  | 'news_posted';
+  | 'news_posted'
+  | 'message'
+  | 'admin_message';
 
 export interface NotificationItem {
   id: string;
